@@ -7,11 +7,10 @@ import {
   Radio,
   RotateCcw,
   Send,
-  ShieldAlert,
   X,
 } from 'lucide-react';
 import { resolveAirportCode } from '../domain/airportCodes';
-import { EMERGENCY_SQUAWKS, POSITION_LABELS } from '../domain/constants';
+import { POSITION_LABELS } from '../domain/constants';
 import {
   canCorrectLastStep,
   convertInputTimeToUtcHhmm,
@@ -189,7 +188,6 @@ export const StripDetailDrawer: React.FC<StripDetailDrawerProps> = ({
     !isSupervisor &&
     !isClosed &&
     Boolean(onCreateTurnaround);
-  const emergencyLabel = strip.squawk ? EMERGENCY_SQUAWKS[strip.squawk] : undefined;
   const stripMessages = coordMessages.filter((m) => m.stripId === strip.id);
 
   const versionChanged = loadedVersion !== null && strip.version > loadedVersion;
@@ -376,13 +374,6 @@ export const StripDetailDrawer: React.FC<StripDetailDrawerProps> = ({
         </div>
 
         <div className="p-5 space-y-6 flex-1">
-          {emergencyLabel && (
-            <div className="flex items-center gap-2 p-3 rounded-md bg-red-100 dark:bg-red-950/60 border border-red-400 dark:border-red-700 text-red-900 dark:text-red-200 text-sm font-semibold">
-              <ShieldAlert className="w-5 h-5 shrink-0" />
-              <span>ACTIVE EMERGENCY: {emergencyLabel} — Supervisor notified</span>
-            </div>
-          )}
-
           {strip.degradedVoiceCoord && (
             <div className="flex items-center gap-2 p-3 rounded-md bg-amber-100 dark:bg-amber-950/60 border border-amber-400 dark:border-amber-700 text-amber-950 dark:text-amber-200 text-xs font-semibold">
               <Radio className="w-4 h-4 shrink-0" />

@@ -12,10 +12,9 @@ import {
   Link2,
   Lock,
   Radio,
-  ShieldAlert,
   X,
 } from 'lucide-react';
-import { EMERGENCY_SQUAWKS, POSITION_LABELS } from '../domain/constants';
+import { POSITION_LABELS } from '../domain/constants';
 import {
   DropTargetOption,
   formatClockFromIso,
@@ -144,6 +143,7 @@ function extractWaypoints(
 
 function getHolderLipClass(strip: Strip, appearanceCss: string): string {
   if (strip.kind === StripKind.LOCAL) return 'efs-holder-lip-pink';
+  if (appearanceCss === 'efs-strip-white') return 'efs-holder-lip-white';
   if (strip.kind === StripKind.OVERFLIGHT) return 'efs-holder-lip-violet';
   if (appearanceCss === 'efs-strip-green') return 'efs-holder-lip-green';
   if (appearanceCss === 'efs-strip-yellow') return 'efs-holder-lip-yellow';
@@ -197,7 +197,6 @@ export const FlightStripCard: React.FC<FlightStripCardProps> = ({
     ? { transform: CSS.Translate.toString(transform), zIndex: 40 }
     : undefined;
 
-  const emergencyLabel = strip.squawk ? EMERGENCY_SQUAWKS[strip.squawk] : undefined;
   const hasUnknownAirport = Boolean(strip.adepUnknown || strip.adesUnknown);
   const tz = config.displayTimezone;
   const stateLabel = getStateLabel(strip.kind, strip.state);
@@ -263,22 +262,10 @@ export const FlightStripCard: React.FC<FlightStripCardProps> = ({
         rounded-[3px] border shadow-sm select-none transition-opacity duration-150 efs-focus relative
         ${isClosed ? 'opacity-55' : isDragging ? 'opacity-35' : 'opacity-100'}
         ${isSelected ? 'ring-2 ring-sky-600 ring-offset-1 ring-offset-slate-100 dark:ring-offset-slate-950' : ''}
-        ${emergencyLabel ? 'ring-2 ring-red-700' : ''}
         ${isReceiverPending ? 'efs-flash-alert' : ''}
         cursor-pointer
       `}
     >
-      {/* Loud Emergency Banner (7500 / 7600 / 7700) */}
-      {emergencyLabel && (
-        <div className="bg-red-800 text-white px-2 py-0.5 text-[10px] font-mono font-bold flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1">
-            <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            {emergencyLabel}
-          </span>
-          <span>SUPERVISOR NOTIFIED</span>
-        </div>
-      )}
-
       {/* Pending Handover Lock Bar (Sender or Receiver) */}
       {isPending && (
         <div

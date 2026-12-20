@@ -506,7 +506,13 @@ export function resolveWestEast(
 }
 
 export interface StripAppearance {
-  cssClass: 'efs-strip-yellow' | 'efs-strip-green' | 'efs-strip-red' | 'efs-strip-blue' | 'efs-strip-violet';
+  cssClass:
+    | 'efs-strip-yellow'
+    | 'efs-strip-green'
+    | 'efs-strip-red'
+    | 'efs-strip-blue'
+    | 'efs-strip-violet'
+    | 'efs-strip-white';
   colorName: string;
   textTag: string;
 }
@@ -524,6 +530,14 @@ export function getStripAppearance(strip: Strip, config: SystemConfig): StripApp
     };
   }
   if (strip.kind === StripKind.OVERFLIGHT) {
+    const cs = strip.callsign.toUpperCase();
+    if (cs.startsWith('UAE') || cs.startsWith('QTR')) {
+      return {
+        cssClass: 'efs-strip-white',
+        colorName: 'White',
+        textTag: strip.side ? `OVF · ${strip.side}` : 'OVF',
+      };
+    }
     return {
       cssClass: 'efs-strip-violet',
       colorName: 'Violet',

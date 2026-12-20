@@ -22,7 +22,12 @@ interface CoordinationBoardProps {
   strips: Strip[];
   config: SystemConfig;
   activeRole: PositionRole;
-  onRequestCoord: (strip: Strip, level: string, note: string) => Promise<void>;
+  onRequestCoord: (
+    strip: Strip,
+    level: string,
+    note: string,
+    scope?: 'TOWER_APPROACH' | 'APPROACH_ACC',
+  ) => Promise<void>;
   onRespondCoord: (
     req: CoordinationRequest,
     decision: 'CONFIRMED' | 'REJECTED',
@@ -72,7 +77,11 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
   const [quickStripId, setQuickStripId] = useState('');
   const [quickLevel, setQuickLevel] = useState('');
   const [quickNote, setQuickNote] = useState('');
+  const [accStripId, setAccStripId] = useState('');
+  const [accLevel, setAccLevel] = useState('');
+  const [accNote, setAccNote] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendingAcc, setSendingAcc] = useState(false);
   const [respondingId, setRespondingId] = useState<string | null>(null);
 
   // Doc 4444 message composer state
@@ -87,6 +96,8 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
   const [sendingMsg, setSendingMsg] = useState(false);
 
   const pending = requests.filter((r) => r.status === 'REQUESTED');
+  const twrAppPending = pending.filter((r) => r.scope !== 'APPROACH_ACC');
+  const appAccPending = pending.filter((r) => r.scope === 'APPROACH_ACC');
   const history = requests.filter((r) => r.status !== 'REQUESTED');
   const openStrips = strips.filter((s) => s.owner !== 'CLOSED');
   const eligibleDepartures = openStrips.filter(
@@ -94,6 +105,15 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
       s.kind === StripKind.DEPARTURE &&
       (s.state === DepartureState.HOLDING || s.state === DepartureState.LINE_UP || s.state === DepartureState.TAXI),
   );
+  const eligibleAccStrips = openStrips.filter(
+    (s) =>
+      s.owner === PositionRole.APPROACH ||
+      (s.kind === StripKind.DEPARTURE &&
+        (s.state === DepartureState.AIRBORNE ||
+          s.state === DepartureState.DEPARTURE_CLIMB ||
+          s.state === DepartureState.TO_ACC)),
+  );
+  const stripById = new Map(strips.map((s) => [s.id, s]));
 
   const activeHandovers = handovers.filter(
     (h) =>
@@ -105,8 +125,10 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
   const openMessages = coordMessages.filter((m) => m.status === 'SENT');
   const closedMessages = coordMessages.filter((m) => m.status !== 'SENT').slice(0, 20);
 
-  const canRespond = activeRole === PositionRole.APPROACH;
-  const canRequest = activeRole === PositionRole.TOWER;
+  const canRespondTwrApp = activeRole === PositionRole.APPROACH;
+  const canRequestTwrApp = activeRole === PositionRole.TOWER;
+  const canRequestAppAcc = activeRole === PositionRole.APPROACH;
+  const canRespondAppAcc = activeRole === PositionRole.AREA;
   const isSupervisor = activeRole === PositionRole.SUPERVISOR;
 
   const handleQuickRequest = async (e: React.FormEvent) => {
@@ -115,12 +137,37 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
     if (!target || sending) return;
     setSending(true);
     try {
-      await onRequestCoord(target, quickLevel || target.clearedLevel || target.requestedLevel || 'F360', quickNote);
+      await onRequestCoord(
+        target,
+        quickLevel || target.clearedLevel || target.requestedLevel || 'F360',
+        quickNote,
+        'TOWER_APPROACH',
+      );
       setQuickStripId('');
       setQuickLevel('');
       setQuickNote('');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleAccRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = eligibleAccStrips.find((s) => s.id === accStripId);
+    if (!target || sendingAcc) return;
+    setSendingAcc(true);
+    try {
+      await onRequestCoord(
+        target,
+        accLevel || target.clearedLevel || target.requestedLevel || 'F360',
+        accNote,
+        'APPROACH_ACC',
+      );
+      setAccStripId('');
+      setAccLevel('');
+      setAccNote('');
+    } finally {
+      setSendingAcc(false);
     }
   };
 
@@ -517,14 +564,14 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
       </section>
 
       {/* Tower Quick Request Panel */}
-      {canRequest && (
+      {canRequestTwrApp && (
         <section className="rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
           <div>
             <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Tower Level Coordination Request
+              Tower → Approach Level Request
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Request departure level approval from Approach ({config.frequencies.approach}) for aircraft at Taxi, Holding, or Line-up.
+              Request departure FL approval from Approach ({config.frequencies.approach}) on route and time for aircraft at Taxi, Holding, or Line-up.
             </p>
           </div>
           <form onSubmit={handleQuickRequest} className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -559,7 +606,7 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
               type="text"
               value={quickNote}
               onChange={(e) => setQuickNote(e.target.value)}
-              placeholder="Optional time / routing note"
+              placeholder="Route / time note (optional)"
               aria-label="Note"
               className="px-3 py-2 min-h-[42px] text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md efs-focus"
             />
@@ -569,108 +616,217 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
               className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[42px] text-sm font-semibold bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white rounded-md efs-focus"
             >
               <Send className="w-4 h-4" />
-              <span>{sending ? 'Sending…' : 'Send Request'}</span>
+              <span>{sending ? 'Sending…' : 'Send to APP'}</span>
             </button>
           </form>
         </section>
       )}
 
-      {/* Pending Requests Board */}
-      <section className="rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+      {/* Approach → Area Quick Request Panel */}
+      {canRequestAppAcc && (
+        <section className="rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
           <div>
             <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-              Pending Tower → Approach Requests
+              Approach → Area (ACC) Level Request
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Departures cannot transition to AIRBORNE until Approach confirms the level.
+              Forward FL, route, and time coordination to Area Control ({config.frequencies.area}) for climbing departures or Approach-owned traffic.
             </p>
           </div>
-          <span className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
-            {pending.length} open
-          </span>
-        </div>
+          <form onSubmit={handleAccRequest} className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <select
+              value={accStripId}
+              onChange={(e) => {
+                setAccStripId(e.target.value);
+                const found = eligibleAccStrips.find((s) => s.id === e.target.value);
+                if (found) setAccLevel(found.clearedLevel || found.requestedLevel || '');
+              }}
+              aria-label="Select strip for Area coordination"
+              className="px-3 py-2 min-h-[42px] text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md efs-focus"
+              required
+            >
+              <option value="">Select Approach flight…</option>
+              {eligibleAccStrips.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.callsign} ({s.state} · {s.clearedLevel || s.requestedLevel || '—'})
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={accLevel}
+              onChange={(e) => setAccLevel(e.target.value.toUpperCase())}
+              placeholder="Requested FL (e.g. F400)"
+              aria-label="Requested Area level"
+              className="px-3 py-2 min-h-[42px] text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md efs-focus"
+              required
+            />
+            <input
+              type="text"
+              value={accNote}
+              onChange={(e) => setAccNote(e.target.value)}
+              placeholder="Estimate / fix / route note"
+              aria-label="Area coordination note"
+              className="px-3 py-2 min-h-[42px] text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md efs-focus"
+            />
+            <button
+              type="submit"
+              disabled={sendingAcc}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[42px] text-sm font-semibold bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white rounded-md efs-focus"
+            >
+              <Send className="w-4 h-4" />
+              <span>{sendingAcc ? 'Sending…' : 'Send to AREA'}</span>
+            </button>
+          </form>
+        </section>
+      )}
 
-        {pending.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-            No pending level coordination requests.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                  <th className="py-2 pr-3 font-semibold">Callsign</th>
-                  <th className="py-2 pr-3 font-semibold">Requested Level</th>
-                  <th className="py-2 pr-3 font-semibold">Route / RWY</th>
-                  <th className="py-2 pr-3 font-semibold">Requested</th>
-                  <th className="py-2 pr-3 font-semibold">Confirm / Reject</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {pending.map((req) => (
-                  <tr key={req.id} className="align-top">
-                    <td className="py-3 pr-3 font-mono font-bold whitespace-nowrap">{req.callsign}</td>
-                    <td className="py-3 pr-3 font-mono font-bold tabular-nums whitespace-nowrap">{req.requestedLevel}</td>
-                    <td className="py-3 pr-3 font-mono text-xs">
-                      <div>{req.route || '—'}</div>
-                      <div className="text-slate-500 dark:text-slate-400">RWY {req.runway || '—'} · {req.note}</div>
-                    </td>
-                    <td className="py-3 pr-3 font-mono text-xs tabular-nums whitespace-nowrap">
-                      {formatClockFromIso(req.requestedAtUtc, config.displayTimezone)}
-                    </td>
-                    <td className="py-3">
-                      {canRespond ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="text"
-                            value={confirmLevels[req.id] ?? req.requestedLevel}
-                            onChange={(e) =>
-                              setConfirmLevels((prev) => ({ ...prev, [req.id]: e.target.value.toUpperCase() }))
-                            }
-                            aria-label={`Confirmed level for ${req.callsign}`}
-                            className="w-20 px-2 py-1.5 min-h-[38px] font-mono text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded efs-focus"
-                          />
-                          <input
-                            type="text"
-                            value={notes[req.id] ?? ''}
-                            onChange={(e) => setNotes((prev) => ({ ...prev, [req.id]: e.target.value }))}
-                            placeholder="Note"
-                            aria-label={`Coordination note for ${req.callsign}`}
-                            className="w-36 px-2 py-1.5 min-h-[38px] text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded efs-focus"
-                          />
-                          <button
-                            type="button"
-                            disabled={respondingId === req.id}
-                            onClick={() => void handleRespond(req, 'CONFIRMED')}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded efs-focus"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Confirm</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={respondingId === req.id}
-                            onClick={() => void handleRespond(req, 'REJECTED')}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] text-xs font-semibold bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white rounded efs-focus"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                            <span>Reject</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-500 dark:text-slate-400">
-                          Awaiting Approach ({config.frequencies.approach})
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {/* Pending Request Boards (LIDO COORDINATION OUT columns) */}
+      {[
+        {
+          id: 'twr-app',
+          title: `COORDINATION OUT — Tower → Approach (${twrAppPending.length})`,
+          subtitle: 'Departures cannot transition to AIRBORNE until Approach confirms the level.',
+          rows: twrAppPending,
+          actLabel: 'to APP',
+          canRespond: canRespondTwrApp,
+          waitingLabel: `Awaiting Approach (${config.frequencies.approach})`,
+          emptyText: 'No pending Tower → Approach requests.',
+        },
+        {
+          id: 'app-area',
+          title: `COORDINATION OUT — Approach → Area (${appAccPending.length})`,
+          subtitle: 'Further FL, route, and time coordination confirmed by Area Control (Addis ACC).',
+          rows: appAccPending,
+          actLabel: 'to AREA',
+          canRespond: canRespondAppAcc,
+          waitingLabel: `Awaiting Area (${config.frequencies.area})`,
+          emptyText: 'No pending Approach → Area requests.',
+        },
+      ].map((board) => (
+        <section
+          key={board.id}
+          className="rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                {board.title}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{board.subtitle}</p>
+            </div>
+            <span className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+              {board.rows.length} open
+            </span>
           </div>
-        )}
-      </section>
+
+          {board.rows.length === 0 ? (
+            <p className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
+              {board.emptyText}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <th className="py-2 pr-3 font-semibold">TIME</th>
+                    <th className="py-2 pr-3 font-semibold">ACT</th>
+                    <th className="py-2 pr-3 font-semibold">CALLSIGN</th>
+                    <th className="py-2 pr-3 font-semibold">TYPE</th>
+                    <th className="py-2 pr-3 font-semibold">ROUTE / RWY</th>
+                    <th className="py-2 pr-3 font-semibold">REQ / PRV</th>
+                    <th className="py-2 pr-3 font-semibold">CONFIRM / ACTION</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {board.rows.map((req) => {
+                    const matchedStrip = stripById.get(req.stripId);
+                    return (
+                      <tr key={req.id} className="align-top">
+                        <td className="py-3 pr-3 font-mono text-xs tabular-nums whitespace-nowrap">
+                          {formatClockFromIso(req.requestedAtUtc, config.displayTimezone)}
+                        </td>
+                        <td className="py-3 pr-3 font-mono text-xs font-semibold whitespace-nowrap text-sky-800 dark:text-sky-300">
+                          {board.actLabel}
+                        </td>
+                        <td className="py-3 pr-3 font-mono font-bold whitespace-nowrap">
+                          {req.callsign}
+                        </td>
+                        <td className="py-3 pr-3 font-mono text-xs whitespace-nowrap">
+                          XFL
+                        </td>
+                        <td className="py-3 pr-3 font-mono text-xs">
+                          <div>{req.route || '—'}</div>
+                          <div className="text-slate-500 dark:text-slate-400">
+                            RWY {req.runway || '—'}
+                            {req.note ? ` · ${req.note}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 pr-3 font-mono text-xs tabular-nums whitespace-nowrap">
+                          <div className="font-bold">To {req.requestedLevel}</div>
+                          <div className="text-slate-500 dark:text-slate-400">
+                            Prv {matchedStrip?.clearedLevel || matchedStrip?.requestedLevel || '—'}
+                          </div>
+                        </td>
+                        <td className="py-3">
+                          {board.canRespond ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                value={confirmLevels[req.id] ?? req.requestedLevel}
+                                onChange={(e) =>
+                                  setConfirmLevels((prev) => ({
+                                    ...prev,
+                                    [req.id]: e.target.value.toUpperCase(),
+                                  }))
+                                }
+                                aria-label={`Confirmed level for ${req.callsign}`}
+                                className="w-20 px-2 py-1.5 min-h-[38px] font-mono text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded efs-focus"
+                              />
+                              <input
+                                type="text"
+                                value={notes[req.id] ?? ''}
+                                onChange={(e) =>
+                                  setNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                                }
+                                placeholder="Note"
+                                aria-label={`Coordination note for ${req.callsign}`}
+                                className="w-36 px-2 py-1.5 min-h-[38px] text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded efs-focus"
+                              />
+                              <button
+                                type="button"
+                                disabled={respondingId === req.id}
+                                onClick={() => void handleRespond(req, 'CONFIRMED')}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded efs-focus"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Confirm</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={respondingId === req.id}
+                                onClick={() => void handleRespond(req, 'REJECTED')}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[38px] text-xs font-semibold bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white rounded efs-focus"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                <span>Reject</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                              {board.waitingLabel}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ))}
 
       {/* Resolution History */}
       <section className="rounded-md border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
@@ -684,6 +840,7 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                  <th className="py-2 pr-3">Scope</th>
                   <th className="py-2 pr-3">Callsign</th>
                   <th className="py-2 pr-3">Decision</th>
                   <th className="py-2 pr-3">Level</th>
@@ -694,6 +851,9 @@ export const CoordinationBoard: React.FC<CoordinationBoardProps> = ({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono tabular-nums">
                 {history.map((req) => (
                   <tr key={req.id}>
+                    <td className="py-2 pr-3 font-semibold whitespace-nowrap">
+                      {req.scope === 'APPROACH_ACC' ? 'APP→AREA' : 'TWR→APP'}
+                    </td>
                     <td className="py-2 pr-3 font-bold">{req.callsign}</td>
                     <td className={`py-2 pr-3 font-semibold ${req.status === 'CONFIRMED' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
                       {req.status}

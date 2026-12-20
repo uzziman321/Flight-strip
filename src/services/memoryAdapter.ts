@@ -47,17 +47,17 @@ function makeId(prefix: string): string {
  * degraded voice fallback, and immutable audit logging.
  */
 export class MemoryStripRepository implements StripRepository {
-  readonly backendName = 'In-Memory Adapter';
+  readonly backendName: string = 'In-Memory Adapter';
 
-  private strips = new Map<string, Strip>();
-  private coordination = new Map<string, CoordinationRequest>();
-  private handovers = new Map<string, HandoverRecord>();
-  private coordMessages = new Map<string, CoordinationMessage>();
-  private auditEvents: AuditEvent[] = [];
-  private config: SystemConfig = structuredClone(DEFAULT_CONFIG);
-  private users = new Map<string, UserProfile>();
-  private listeners = new Set<RepositoryCallbacks>();
-  private connectionStatus: 'online' | 'degraded' | 'offline' = 'online';
+  protected strips = new Map<string, Strip>();
+  protected coordination = new Map<string, CoordinationRequest>();
+  protected handovers = new Map<string, HandoverRecord>();
+  protected coordMessages = new Map<string, CoordinationMessage>();
+  protected auditEvents: AuditEvent[] = [];
+  protected config: SystemConfig = structuredClone(DEFAULT_CONFIG);
+  protected users = new Map<string, UserProfile>();
+  protected listeners = new Set<RepositoryCallbacks>();
+  protected connectionStatus: 'online' | 'degraded' | 'offline' = 'online';
 
   /** Optional hook to simulate async network latency during concurrency tests */
   private commitGate: (() => Promise<void>) | null = null;
@@ -95,7 +95,7 @@ export class MemoryStripRepository implements StripRepository {
     return Array.from(this.coordination.values()).map((c) => structuredClone(c));
   }
 
-  private emit(): void {
+  protected emit(): void {
     const strips = this.getStripsSnapshot();
     const coord = this.getCoordinationSnapshot();
     const handovers = this.getHandoversSnapshot();
@@ -1206,20 +1206,26 @@ export class MemoryStripRepository implements StripRepository {
     requestedLevel: string;
     actor: ActorContext;
     note?: string;
+    scope?: 'TOWER_APPROACH' | 'APPROACH_ACC';
   }): Promise<{ ok: boolean; error?: string }> {
+    const scope = params.scope ?? 'TOWER_APPROACH';
     if (params.actor.positionRole === PositionRole.SUPERVISOR) {
       return { ok: false, error: 'Supervisor is read-only and cannot request level coordination.' };
     }
-    if (params.actor.positionRole !== PositionRole.TOWER && !params.actor.isAdmin) {
+    if (scope === 'TOWER_APPROACH' && params.actor.positionRole !== PositionRole.TOWER && !params.actor.isAdmin) {
       return { ok: false, error: 'Only Tower may request departure level coordination from Approach.' };
+    }
+    if (scope === 'APPROACH_ACC' && params.actor.positionRole !== PositionRole.APPROACH && !params.actor.isAdmin) {
+      return { ok: false, error: 'Only Approach may request FL/route/time coordination from Area (ACC).' };
     }
     const strip = this.strips.get(params.stripId);
     if (!strip) return { ok: false, error: 'Strip not found.' };
-    if (strip.kind !== StripKind.DEPARTURE) {
-      return { ok: false, error: 'Level coordination requests apply to departures.' };
+    if (scope === 'TOWER_APPROACH' && strip.kind !== StripKind.DEPARTURE) {
+      return { ok: false, error: 'Tower → Approach level coordination requests apply to departures.' };
     }
 
     const nowIso = new Date().toISOString();
+    const targetUnit = scope === 'APPROACH_ACC' ? 'Area (ACC)' : 'Approach';
     const req: CoordinationRequest = {
       id: makeId('coord'),
       facility: 'HAAB',
@@ -1233,17 +1239,19 @@ export class MemoryStripRepository implements StripRepository {
       requestedByUid: params.actor.uid,
       requestedByRole: params.actor.positionRole,
       status: 'REQUESTED',
-      scope: 'TOWER_APPROACH',
+      scope,
       respondedAtUtc: '',
       respondedByUid: '',
       respondedByRole: '',
-      note: params.note ?? `Request ${params.requestedLevel}`,
+      note: params.note || `Request ${params.requestedLevel.toUpperCase()}`,
     };
     this.coordination.set(req.id, req);
 
     this.strips.set(strip.id, {
       ...strip,
-      coordinationStatus: 'REQUESTED',
+      ...(scope === 'APPROACH_ACC'
+        ? { accCoordinationStatus: 'REQUESTED' as const }
+        : { coordinationStatus: 'REQUESTED' as const }),
       coordinationNote: req.note,
       version: strip.version + 1,
       updatedAt: nowIso,
@@ -1257,7 +1265,7 @@ export class MemoryStripRepository implements StripRepository {
       actorRole: params.actor.positionRole,
       fromState: strip.state,
       toState: strip.state,
-      detail: `Requested ${req.requestedLevel} from Approach (${req.route})`,
+      detail: `Requested ${req.requestedLevel} from ${targetUnit} (${req.route})${req.note ? ` · ${req.note}` : ''}`,
     });
     this.emit();
     return { ok: true };
@@ -1274,16 +1282,22 @@ export class MemoryStripRepository implements StripRepository {
     if (params.actor.positionRole === PositionRole.SUPERVISOR) {
       return { ok: false, error: 'Supervisor is read-only and cannot respond to level coordination.' };
     }
-    if (params.actor.positionRole !== PositionRole.APPROACH && !params.actor.isAdmin) {
-      return { ok: false, error: 'Only Approach may confirm or reject level coordination requests.' };
-    }
     const req = this.coordination.get(params.requestId);
     const strip = this.strips.get(params.stripId);
     if (!req || !strip) return { ok: false, error: 'Coordination request or strip not found.' };
     if (req.status !== 'REQUESTED') return { ok: false, error: 'Request has already been resolved.' };
 
+    const isAccScope = req.scope === 'APPROACH_ACC';
+    if (isAccScope && params.actor.positionRole !== PositionRole.AREA && !params.actor.isAdmin) {
+      return { ok: false, error: 'Only Area (ACC) may confirm or reject Approach → Area requests.' };
+    }
+    if (!isAccScope && params.actor.positionRole !== PositionRole.APPROACH && !params.actor.isAdmin) {
+      return { ok: false, error: 'Only Approach may confirm or reject Tower → Approach level requests.' };
+    }
+
     const nowIso = new Date().toISOString();
     const resolvedLevel = (params.confirmedLevel || req.requestedLevel).toUpperCase();
+    const responderLabel = isAccScope ? 'Area (ACC)' : 'Approach';
     this.coordination.set(req.id, {
       ...req,
       status: params.decision,
@@ -1295,11 +1309,13 @@ export class MemoryStripRepository implements StripRepository {
     });
     this.strips.set(strip.id, {
       ...strip,
-      coordinationStatus: params.decision,
+      ...(isAccScope
+        ? { accCoordinationStatus: params.decision }
+        : { coordinationStatus: params.decision }),
       coordinationNote:
         params.decision === 'CONFIRMED'
-          ? `Confirmed ${resolvedLevel}${params.note ? ` · ${params.note}` : ''}`
-          : `Rejected${params.note ? ` · ${params.note}` : ''}`,
+          ? `${responderLabel} confirmed ${resolvedLevel}${params.note ? ` · ${params.note}` : ''}`
+          : `${responderLabel} rejected${params.note ? ` · ${params.note}` : ''}`,
       clearedLevel: params.decision === 'CONFIRMED' ? resolvedLevel : strip.clearedLevel,
       version: strip.version + 1,
       updatedAt: nowIso,
@@ -1313,7 +1329,7 @@ export class MemoryStripRepository implements StripRepository {
       actorRole: params.actor.positionRole,
       fromState: strip.state,
       toState: strip.state,
-      detail: `Approach ${params.decision} ${resolvedLevel}${params.note ? ` — ${params.note}` : ''}`,
+      detail: `${responderLabel} ${params.decision} ${resolvedLevel}${params.note ? ` — ${params.note}` : ''}`,
     });
     this.emit();
     return { ok: true };

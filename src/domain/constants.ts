@@ -241,7 +241,7 @@ export const DEFAULT_HANDOVER_CONFIG: HandoverConfig = {
 export const DEFAULT_CONFIG: SystemConfig = {
   facility: 'HAAB',
   airportName: 'Addis Ababa Bole International Airport',
-  colourScheme: 'unit_deck',
+  colourScheme: 'briefing',
   displayTimezone: 'UTC',
   rackWarningThreshold: RACK_CAPACITY,
   frequencies: {

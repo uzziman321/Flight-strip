@@ -143,6 +143,7 @@ export interface StripRepository {
     requestedLevel: string;
     actor: ActorContext;
     note?: string;
+    scope?: 'TOWER_APPROACH' | 'APPROACH_ACC';
   }): Promise<{ ok: boolean; error?: string }>;
 
   respondCoordination(params: {

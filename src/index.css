@@ -35,6 +35,10 @@
   --strip-violet-header: #c9b5f0;
   --holder-violet: #6d28d9;
 
+  --strip-white-bg: #ffffff;
+  --strip-white-header: #f1f5f9;
+  --holder-white: #64748b;
+
   /* Printed FDP / LIDO white paper strip sitting in colored plastic rail holder */
   --strip-fdp-bg: #fafaf7;
   --strip-fdp-header: #eeeee8;
@@ -110,6 +114,15 @@ body {
   background-color: var(--strip-violet-header);
 }
 
+.efs-strip-white {
+  background-color: var(--strip-white-bg);
+  color: var(--strip-ink);
+  border-color: var(--holder-white);
+}
+.efs-strip-white .efs-strip-hdr {
+  background-color: var(--strip-white-header);
+}
+
 /* Printed FDP/LIDO white strip inside coloured top/bottom holder lips */
 .efs-strip-fdp {
   background-color: var(--strip-fdp-bg);
@@ -149,6 +162,12 @@ body {
   border-bottom-width: 5px;
   border-top-color: #7c3aed;
   border-bottom-color: #5b21b6;
+}
+.efs-holder-lip-white {
+  border-top-width: 5px;
+  border-bottom-width: 5px;
+  border-top-color: #e2e8f0;
+  border-bottom-color: #94a3b8;
 }
 
 .efs-strip-cell {

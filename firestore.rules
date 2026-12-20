@@ -567,6 +567,20 @@ service cloud.firestore {
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'coordinationStatus', 'coordinationNote', 'clearedLevel', 'version', 'updatedAt', 'serverTime'
                 ]))
+              // Action: Approach requests FL/route/time coordination from Area (ACC)
+              || (existing().owner != 'CLOSED'
+                && userRole() == 'APPROACH'
+                && incoming().accCoordinationStatus == 'REQUESTED'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'accCoordinationStatus', 'coordinationNote', 'version', 'updatedAt', 'serverTime'
+                ]))
+              // Action: Area confirms/rejects Approach->ACC coordination
+              || (existing().owner != 'CLOSED'
+                && userRole() == 'AREA'
+                && incoming().accCoordinationStatus in ['CONFIRMED', 'REJECTED']
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'accCoordinationStatus', 'coordinationNote', 'clearedLevel', 'version', 'updatedAt', 'serverTime'
+                ]))
             )
           )
         );
@@ -660,7 +674,11 @@ service cloud.firestore {
         && incoming().id == reqId
         && incoming().requestedByUid == request.auth.uid
         && isUnitMember()
-        && (userRole() == 'TOWER' || isAdmin());
+        && (
+          isAdmin()
+          || (incoming().scope == 'TOWER_APPROACH' && userRole() == 'TOWER')
+          || (incoming().scope == 'APPROACH_ACC' && userRole() == 'APPROACH')
+        );
 
       allow update: if isVerifiedUser()
         && isValidId(reqId)
@@ -670,12 +688,17 @@ service cloud.firestore {
         && incoming().facility == existing().facility
         && incoming().stripId == existing().stripId
         && incoming().requestedByUid == existing().requestedByUid
+        && incoming().scope == existing().scope
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'confirmedLevel', 'respondedAtUtc', 'respondedByUid',
           'respondedByRole', 'note', 'serverTime'
         ])
         && isUnitMember()
-        && (userRole() == 'APPROACH' || isAdmin());
+        && (
+          isAdmin()
+          || (existing().scope == 'TOWER_APPROACH' && userRole() == 'APPROACH')
+          || (existing().scope == 'APPROACH_ACC' && userRole() == 'AREA')
+        );
 
       allow delete: if false;
     }

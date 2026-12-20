@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { AlertTriangle, LogOut, Moon, Sun, Wifi, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, HardDrive, Moon, Sun, WifiOff, X } from 'lucide-react';
 import { AuditLogView } from './components/AuditLogView';
-import { AuthScreen } from './components/AuthScreen';
 import { ConfigView } from './components/ConfigView';
 import { CoordinationBoard } from './components/CoordinationBoard';
 import { CreateFlightCardModal } from './components/CreateFlightCardModal';
@@ -18,7 +16,11 @@ import {
   getPositionFrequency,
   POSITION_LABELS,
 } from './domain/constants';
-import { buildAllFictitiousEtFlights } from './domain/fictitiousEtFlights';
+import {
+  buildAllFictitiousEtFlights,
+  buildAllFictitiousEtScenarioFlights,
+  buildIntlWhiteOverflights,
+} from './domain/fictitiousEtFlights';
 import { canTransitionStrip, formatClockFromIso, getBayForStrip, getNextStep } from './domain/rules';
 import { getTransitionRule, TransitionRule } from './domain/transitions';
 import {
@@ -37,8 +39,7 @@ import {
   SystemConfig,
   UserProfile,
 } from './domain/types';
-import { auth, googleProvider, testConnection } from './services/firebase';
-import { FirestoreStripRepository } from './services/firestoreAdapter';
+import { LocalStorageStripRepository } from './services/localStorageAdapter';
 import { ConnectionState, StripRepository } from './services/storageAdapter';
 
 type ActiveTab = 'strips' | 'coordination' | 'audit' | 'settings';
@@ -54,14 +55,19 @@ interface PendingConfirmState {
   warnings: string[];
 }
 
-const repo: StripRepository = new FirestoreStripRepository();
+const LOCAL_ACTOR: ActorContext = {
+  uid: 'local-controller',
+  displayName: 'Local Controller',
+  email: 'local@haab.efs',
+  positionRole: PositionRole.DELIVERY,
+  isAdmin: true,
+};
+
+const repo = new LocalStorageStripRepository();
 
 function EfsWorkspace() {
   const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(false);
 
   const [strips, setStrips] = useState<Strip[]>([]);
   const [coordination, setCoordination] = useState<CoordinationRequest[]>([]);
@@ -147,60 +153,31 @@ function EfsWorkspace() {
 
   // Periodic handover timeout escalation check (never auto-accepts; escalates to SUPERVISOR)
   useEffect(() => {
-    if (!authReady || !firebaseUser || connection.status !== 'online') return;
+    if (!authReady || connection.status !== 'online') return;
     const id = window.setInterval(() => {
       void repo.expireTimedOutHandovers(Date.now());
     }, 15_000);
     return () => window.clearInterval(id);
-  }, [authReady, firebaseUser, connection.status]);
+  }, [authReady, connection.status]);
 
-  // Startup Firestore connectivity probe
+  // Bootstrap local controller profile in localStorage (no login required)
   useEffect(() => {
-    void testConnection();
-  }, []);
-
-  // Auth listener + user profile bootstrap
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      if (user) {
-        try {
-          const initialActor: ActorContext = {
-            uid: user.uid,
-            displayName: user.displayName || user.email || 'Controller',
-            email: user.email || '',
-            positionRole: PositionRole.DELIVERY,
-            isAdmin: true,
-          };
-          const profile = await repo.ensureUserProfile(initialActor);
-          setUserProfile(profile);
-        } catch (err) {
-          setAuthError(err instanceof Error ? err.message : 'Unable to load controller profile.');
-        }
-      } else {
-        setUserProfile(null);
-        setStrips([]);
-        setCoordination([]);
-        setHandovers([]);
-        setCoordMessages([]);
-        setAuditEvents([]);
-        setServerConfig(DEFAULT_CONFIG);
-        setLocalSchemeOverride(null);
-        setLocalTzOverride(null);
-        setSelectedStripId(null);
-        setPendingConfirm(null);
-        setBanner(null);
-      }
+    let active = true;
+    void repo.ensureUserProfile(LOCAL_ACTOR).then((profile) => {
+      if (!active) return;
+      setUserProfile(profile);
       setAuthReady(true);
     });
-    return unsub;
+    return () => {
+      active = false;
+    };
   }, []);
 
   const profileUid = userProfile?.uid ?? null;
 
-  // Subscribe to real-time Firestore streams once authenticated and profile exists
+  // Subscribe to local repository updates once profile is loaded
   useEffect(() => {
-    if (!authReady || !firebaseUser || !profileUid) return;
+    if (!authReady || !profileUid) return;
     const unsub = repo.subscribe({
       onStrips: setStrips,
       onCoordination: setCoordination,
@@ -212,22 +189,46 @@ function EfsWorkspace() {
       onError: (msg) => showBanner('error', msg),
     });
     return unsub;
-  }, [authReady, firebaseUser, profileUid, showBanner]);
+  }, [authReady, profileUid, showBanner]);
+
+  // One-time addition of Emirates (UAE721) and Qatar Airways (QTR1341) white overflights
+  useEffect(() => {
+    if (!authReady || !profileUid) return;
+    const flagKey = 'haab_efs_intl_white_ovf_v1';
+    try {
+      if (localStorage.getItem(flagKey) === '1') return;
+      localStorage.setItem(flagKey, '1');
+    } catch {
+      return;
+    }
+    const snapshot = repo.getStripsSnapshot();
+    const openCallsigns = new Set(snapshot.filter((s) => s.owner !== 'CLOSED').map((s) => s.callsign));
+    const openSquawks = new Set(snapshot.filter((s) => s.owner !== 'CLOSED' && s.squawk).map((s) => s.squawk));
+    const cards = buildIntlWhiteOverflights(DEFAULT_CONFIG, profileUid)
+      .filter((c) => !openCallsigns.has(c.callsign))
+      .map((c) => ({
+        ...c,
+        squawk: c.squawk && !openSquawks.has(c.squawk) ? c.squawk : '',
+      }));
+    if (cards.length > 0) {
+      void repo.createStrips(cards, LOCAL_ACTOR, 'INTL_WHITE_OVERFLIGHTS');
+    }
+  }, [authReady, profileUid]);
 
   const activeRole = userProfile?.positionRole ?? PositionRole.DELIVERY;
   const isAdmin = Boolean(userProfile?.isAdmin);
   const isOffline = connection.status === 'offline';
 
   const currentActor = useMemo<ActorContext | null>(() => {
-    if (!firebaseUser || !userProfile) return null;
+    if (!userProfile) return null;
     return {
-      uid: firebaseUser.uid,
+      uid: userProfile.uid,
       displayName: userProfile.displayName,
       email: userProfile.email,
       positionRole: userProfile.positionRole,
       isAdmin: userProfile.isAdmin,
     };
-  }, [firebaseUser, userProfile]);
+  }, [userProfile]);
 
   const positionCounts = useMemo(() => {
     const counts: Record<PositionRole, number> = {
@@ -262,24 +263,6 @@ function EfsWorkspace() {
     () => (selectedStripId ? strips.find((s) => s.id === selectedStripId) ?? null : null),
     [strips, selectedStripId],
   );
-
-  const handleSignIn = async () => {
-    setAuthError(null);
-    setAuthLoading(true);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    setSelectedStripId(null);
-    setPendingConfirm(null);
-    await signOut(auth);
-  };
 
   const handleSwitchPosition = async (role: PositionRole) => {
     if (!currentActor) return;
@@ -503,19 +486,26 @@ function EfsWorkspace() {
     showBanner('warning', `Corrected ${strip.callsign} back to ${res.strip?.state}. Entry logged.`);
   };
 
-  const handleRequestCoord = async (strip: Strip, level: string, note: string) => {
+  const handleRequestCoord = async (
+    strip: Strip,
+    level: string,
+    note: string,
+    scope: 'TOWER_APPROACH' | 'APPROACH_ACC' = 'TOWER_APPROACH',
+  ) => {
     if (!currentActor) return;
     const res = await repo.requestLevelCoordination({
       stripId: strip.id,
       requestedLevel: level,
       actor: currentActor,
       note,
+      scope,
     });
     if (!res.ok) {
       showBanner('error', res.error || 'Could not send coordination request.');
       return;
     }
-    showBanner('success', `Level ${level} requested from Approach for ${strip.callsign}.`);
+    const targetLabel = scope === 'APPROACH_ACC' ? 'Area (ACC)' : 'Approach';
+    showBanner('success', `Level ${level} requested from ${targetLabel} for ${strip.callsign}.`);
   };
 
   const handleRespondCoord = async (
@@ -537,9 +527,10 @@ function EfsWorkspace() {
       showBanner('error', res.error || 'Could not respond to coordination request.');
       return;
     }
+    const responderLabel = req.scope === 'APPROACH_ACC' ? 'Area (ACC)' : 'Approach';
     showBanner(
       decision === 'CONFIRMED' ? 'success' : 'warning',
-      `${req.callsign} level ${decision.toLowerCase()} (${confirmedLevel}).`,
+      `${req.callsign} ${responderLabel} level ${decision.toLowerCase()} (${confirmedLevel}).`,
     );
   };
 
@@ -680,6 +671,34 @@ function EfsWorkspace() {
     await handleCreateCards(cards, 'FICTITIOUS_ET_SET');
   };
 
+  const handleQuickCreateQaScenarioSuite = async () => {
+    if (!currentActor) return;
+    const existingOpenCallsigns = new Set(
+      strips.filter((s) => s.owner !== 'CLOSED').map((s) => s.callsign),
+    );
+    const existingOpenSquawks = new Set(
+      strips.filter((s) => s.owner !== 'CLOSED' && s.squawk).map((s) => s.squawk),
+    );
+    const cards = buildAllFictitiousEtScenarioFlights(effectiveConfig, currentActor.uid)
+      .filter((c) => !existingOpenCallsigns.has(c.callsign))
+      .map((c) => ({
+        ...c,
+        squawk:
+          c.squawk &&
+          (c.squawk === '7500' ||
+            c.squawk === '7600' ||
+            c.squawk === '7700' ||
+            !existingOpenSquawks.has(c.squawk))
+            ? c.squawk
+            : '',
+      }));
+    if (cards.length === 0) {
+      showBanner('warning', 'All 47 IT QA scenario flight cards (ETH9101–ETH9147) are already open on the board.');
+      return;
+    }
+    await handleCreateCards(cards, 'FICTITIOUS_ET_QA_SUITE');
+  };
+
   const handleSaveGlobalConfig = async (next: SystemConfig) => {
     if (!currentActor) return;
     const res = await repo.updateConfig(next, currentActor);
@@ -692,16 +711,12 @@ function EfsWorkspace() {
     showBanner('success', 'Global HAAB unit configuration saved.');
   };
 
-  if (!authReady) {
+  if (!authReady || !userProfile) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-400 text-sm font-mono">
         Initializing HAAB Electronic Flight Strip…
       </div>
     );
-  }
-
-  if (!firebaseUser || !userProfile) {
-    return <AuthScreen onSignIn={handleSignIn} error={authError} loading={authLoading} />;
   }
 
   const utcClock = formatClockFromIso(new Date(nowMs).toISOString(), effectiveConfig.displayTimezone);
@@ -760,25 +775,9 @@ function EfsWorkspace() {
         <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums text-slate-700 dark:text-slate-300">
           <span>{utcClock}</span>
           <span aria-hidden="true">·</span>
-          <span
-            className={`inline-flex items-center gap-1.5 font-semibold ${
-              connection.status === 'online'
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : connection.status === 'degraded'
-                  ? 'text-amber-700 dark:text-amber-400'
-                  : 'text-red-700 dark:text-red-400'
-            }`}
-          >
-            {connection.status === 'offline' ? (
-              <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
-            ) : (
-              <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
-            )}
-            {connection.status === 'online'
-              ? 'Synced'
-              : connection.status === 'degraded'
-                ? 'Degraded (Cache)'
-                : 'Offline'}
+          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+            <HardDrive className="w-3.5 h-3.5" aria-hidden="true" />
+            Local mode
           </span>
           <span aria-hidden="true">·</span>
           <button
@@ -789,15 +788,6 @@ function EfsWorkspace() {
           >
             {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             <span className="font-sans">{darkMode ? 'Light' : 'Dark'}</span>
-          </button>
-          <span aria-hidden="true">·</span>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white efs-focus font-sans"
-          >
-            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Sign out</span>
           </button>
         </div>
       </div>
@@ -855,9 +845,17 @@ function EfsWorkspace() {
                 effectiveConfig.colourScheme === 'unit_deck' ? 'briefing' : 'unit_deck',
               )
             }
+            title={
+              effectiveConfig.colourScheme === 'briefing'
+                ? 'Active: Briefing scheme (Blue = West, Yellow = East, Red = Local)'
+                : 'Active: Unit deck scheme (Yellow = Departure, Green = Arrival, Red = Local)'
+            }
             className="px-3 py-1.5 min-h-[36px] text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 efs-focus whitespace-nowrap"
           >
-            Colours: {effectiveConfig.colourScheme === 'unit_deck' ? 'Unit deck' : 'Briefing'}
+            Colours:{' '}
+            {effectiveConfig.colourScheme === 'unit_deck'
+              ? 'Unit deck (Dep/Arr)'
+              : 'Briefing (W=Blue · E=Yellow)'}
           </button>
           <span className="hidden sm:inline truncate max-w-[180px]">{userProfile.displayName}</span>
         </div>
@@ -910,6 +908,7 @@ function EfsWorkspace() {
             onOpenImport={() => setImportOpen(true)}
             onOpenCreateCard={() => setCreateCardOpen(true)}
             onCreateFictitiousSet={() => void handleQuickCreateFictitiousSet()}
+            onCreateQaScenarioSuite={() => void handleQuickCreateQaScenarioSuite()}
           />
         )}
 
@@ -986,7 +985,7 @@ function EfsWorkspace() {
       <ImportModal
         open={importOpen}
         config={effectiveConfig}
-        actorUid={firebaseUser.uid}
+        actorUid={userProfile.uid}
         activeRole={activeRole}
         isAdmin={isAdmin}
         existingStrips={strips}
@@ -998,7 +997,7 @@ function EfsWorkspace() {
       <CreateFlightCardModal
         open={createCardOpen}
         config={effectiveConfig}
-        actorUid={firebaseUser.uid}
+        actorUid={userProfile.uid}
         activeRole={activeRole}
         isAdmin={isAdmin}
         existingStrips={strips}

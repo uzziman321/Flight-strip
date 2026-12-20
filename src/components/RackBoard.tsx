@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   DndContext,
   DragEndEvent,
@@ -13,20 +13,24 @@ import {
 } from '@dnd-kit/core';
 import {
   AlertTriangle,
+  ArrowRight,
   Bell,
   Check,
   Clock,
+  Columns2,
+  LayoutGrid,
+  List,
   Plus,
   Search,
-  ShieldAlert,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
-import { EMERGENCY_SQUAWKS, POSITION_LABELS, RACK_BAYS } from '../domain/constants';
+import { POSITION_LABELS, RACK_BAYS } from '../domain/constants';
 import {
   DropTargetOption,
   getBayForStrip,
+  getNextStep,
+  getStateLabel,
+  getStripAppearance,
   getValidDropTargets,
 } from '../domain/rules';
 import {
@@ -35,6 +39,7 @@ import {
   PositionRole,
   RackBayId,
   Strip,
+  StripKind,
   StripState,
   SystemConfig,
 } from '../domain/types';
@@ -60,27 +65,7 @@ interface RackBoardProps {
   onOpenImport: () => void;
   onOpenCreateCard: () => void;
   onCreateFictitiousSet: () => void;
-}
-
-function playIncomingAlertTone() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.setValueAtTime(1100, ctx.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.32);
-  } catch {
-    // Browser blocked autoplay before user gesture
-  }
+  onCreateQaScenarioSuite: () => void;
 }
 
 interface DroppableBayProps {
@@ -239,16 +224,26 @@ export const RackBoard: React.FC<RackBoardProps> = ({
   onOpenImport,
   onOpenCreateCard,
   onCreateFictitiousSet,
+  onCreateQaScenarioSuite,
 }) => {
   const [search, setSearch] = useState('');
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [boardView, setBoardView] = useState<'two_table' | 'five_bay'>(() =>
+    activeRole === PositionRole.TOWER || activeRole === PositionRole.GROUND ? 'two_table' : 'five_bay',
+  );
+  const [compactRows, setCompactRows] = useState(false);
   const [activeDragStrip, setActiveDragStrip] = useState<Strip | null>(null);
   const [ambiguousChoice, setAmbiguousChoice] = useState<{
     strip: Strip;
     bayLabel: string;
     options: DropTargetOption[];
   } | null>(null);
-  const prevIncomingCountRef = useRef(0);
+
+  // Match boss requirement: Tower and Ground always default to two tables (Arrivals | Departures)
+  useEffect(() => {
+    setBoardView(
+      activeRole === PositionRole.TOWER || activeRole === PositionRole.GROUND ? 'two_table' : 'five_bay',
+    );
+  }, [activeRole]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -272,20 +267,6 @@ export const RackBoard: React.FC<RackBoardProps> = ({
     () => handovers.filter((h) => h.status === HandoverState.TIMED_OUT && h.escalatedToSupervisor),
     [handovers],
   );
-
-  // Emergency strips (7500/7600/7700) visible across ALL racks
-  const emergencyStrips = useMemo(
-    () => strips.filter((s) => s.owner !== 'CLOSED' && s.squawk && EMERGENCY_SQUAWKS[s.squawk]),
-    [strips],
-  );
-
-  // Play audible alert when a new incoming handover arrives
-  useEffect(() => {
-    if (soundEnabled && incomingHandovers.length > prevIncomingCountRef.current) {
-      playIncomingAlertTone();
-    }
-    prevIncomingCountRef.current = incomingHandovers.length;
-  }, [incomingHandovers.length, soundEnabled]);
 
   const visibleStrips = useMemo(() => {
     const q = search.trim().toUpperCase();
@@ -331,6 +312,15 @@ export const RackBoard: React.FC<RackBoardProps> = ({
       map[bay].push(s);
     }
     return map;
+  }, [visibleStrips]);
+
+  const twoTableGroups = useMemo(() => {
+    const arrivals = visibleStrips.filter((s) => s.kind === StripKind.ARRIVAL);
+    const departuresAndLocal = visibleStrips.filter(
+      (s) => s.kind === StripKind.DEPARTURE || s.kind === StripKind.LOCAL,
+    );
+    const overflights = visibleStrips.filter((s) => s.kind === StripKind.OVERFLIGHT);
+    return { arrivals, departuresAndLocal, overflights };
   }, [visibleStrips]);
 
   const dragDropTargets = useMemo(() => {
@@ -383,27 +373,6 @@ export const RackBoard: React.FC<RackBoardProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Pinned Emergency Banner across all racks */}
-      {emergencyStrips.length > 0 && (
-        <div
-          role="alert"
-          className="rounded-md border-2 border-red-700 bg-red-900 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-2 font-mono text-xs font-bold">
-            <ShieldAlert className="w-5 h-5 shrink-0" aria-hidden="true" />
-            <span>
-              ACTIVE EMERGENCY ALERT:{' '}
-              {emergencyStrips
-                .map((s) => `${s.callsign} [${EMERGENCY_SQUAWKS[s.squawk]}]`)
-                .join(' · ')}
-            </span>
-          </div>
-          <span className="text-[11px] font-semibold uppercase tracking-wide">
-            Supervisor Notified
-          </span>
-        </div>
-      )}
-
       {/* Supervisor Timeout Escalation Banner */}
       {escalatedHandovers.length > 0 && (
         <div
@@ -481,6 +450,61 @@ export const RackBoard: React.FC<RackBoardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 rounded-md bg-slate-200/80 dark:bg-slate-800" role="group" aria-label="Board view mode">
+            <button
+              type="button"
+              onClick={() => setBoardView('two_table')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] text-xs font-semibold rounded efs-focus whitespace-nowrap ${
+                boardView === 'two_table'
+                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Arr / Dep Tables</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBoardView('five_bay')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[32px] text-xs font-semibold rounded efs-focus whitespace-nowrap ${
+                boardView === 'five_bay'
+                  ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>5-Bay Flow</span>
+            </button>
+          </div>
+
+          {boardView === 'two_table' && (
+            <div className="flex items-center gap-1 p-1 rounded-md bg-slate-200/80 dark:bg-slate-800" role="group" aria-label="List density">
+              <button
+                type="button"
+                onClick={() => setCompactRows(false)}
+                className={`px-2.5 py-1.5 min-h-[32px] text-xs font-semibold rounded efs-focus whitespace-nowrap ${
+                  !compactRows
+                    ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Full Strips
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompactRows(true)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[32px] text-xs font-semibold rounded efs-focus whitespace-nowrap ${
+                  compactRows
+                    ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>All-Visible List</span>
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center gap-1 p-1 rounded-md bg-slate-200/80 dark:bg-slate-800">
             <button
               type="button"
@@ -505,16 +529,6 @@ export const RackBoard: React.FC<RackBoardProps> = ({
               Boxes A–O / A–N
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setSoundEnabled((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[38px] text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 rounded-md efs-focus"
-            title={soundEnabled ? 'Mute incoming handover alert sound' : 'Enable incoming handover alert sound'}
-          >
-            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{soundEnabled ? 'Alert On' : 'Muted'}</span>
-          </button>
 
           <button
             type="button"
@@ -589,32 +603,256 @@ export const RackBoard: React.FC<RackBoardProps> = ({
           <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
             No Flight Strips Loaded
           </h3>
-          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xl mx-auto">
-            Create a flight progress strip card using fictitious Ethiopian Airlines presets (<span className="font-mono">ETH9001–ETH9008</span>), build a custom card, or import your Excel/CSV/JSON flight list.
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={onOpenCreateCard}
-              className="px-4 py-2.5 min-h-[44px] text-sm font-semibold bg-sky-700 hover:bg-sky-800 text-white rounded-md efs-focus"
-            >
-              Create Flight Card
-            </button>
-            <button
-              type="button"
-              onClick={onCreateFictitiousSet}
-              className="px-4 py-2.5 min-h-[44px] text-sm font-semibold border border-sky-600 text-sky-700 dark:text-sky-300 dark:border-sky-500 bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-sky-950/40 rounded-md efs-focus"
-            >
-              Create 8 Fictitious ET Flights
-            </button>
-            <button
-              type="button"
-              onClick={onOpenImport}
-              className="px-4 py-2.5 min-h-[44px] text-sm font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md efs-focus"
-            >
-              Import Flights
-            </button>
+            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xl mx-auto">
+              Load the <span className="font-mono font-semibold">47-flight IT QA Scenario Suite (ETH9101–ETH9147)</span> with balanced <span className="font-semibold">20 Arrivals &amp; 20 Departures</span> across all flight phases, plus 5 overflights and 2 local circuits, create the 8 starter cards (<span className="font-mono">ETH9001–ETH9008</span>), or import your Excel/CSV/JSON list.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={onCreateQaScenarioSuite}
+                className="px-4 py-2.5 min-h-[44px] text-sm font-semibold bg-sky-700 hover:bg-sky-800 text-white rounded-md efs-focus"
+              >
+                Load IT QA Suite (47 ET Flights)
+              </button>
+              <button
+                type="button"
+                onClick={onCreateFictitiousSet}
+                className="px-4 py-2.5 min-h-[44px] text-sm font-semibold border border-sky-600 text-sky-700 dark:text-sky-300 dark:border-sky-500 bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-sky-950/40 rounded-md efs-focus"
+              >
+                Create 8 Starter ET Flights
+              </button>
+              <button
+                type="button"
+                onClick={onOpenCreateCard}
+                className="px-4 py-2.5 min-h-[44px] text-sm font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md efs-focus"
+              >
+                Browse / Custom Card
+              </button>
+              <button
+                type="button"
+                onClick={onOpenImport}
+                className="px-4 py-2.5 min-h-[44px] text-sm font-medium border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md efs-focus"
+              >
+                Import Flights
+              </button>
+            </div>
+        </div>
+      ) : boardView === 'two_table' ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+            {[
+              {
+                id: 'arrivals',
+                title: 'Arrivals Table',
+                subtitle: 'West = Blue · East = Yellow · Vacating → Parking',
+                items: twoTableGroups.arrivals,
+              },
+              {
+                id: 'departures',
+                title: 'Departures & Local Table',
+                subtitle: 'West = Blue · East = Yellow · Local = Red',
+                items: twoTableGroups.departuresAndLocal,
+              },
+            ].map((panel) => {
+              const threshold = config.rackWarningThreshold;
+              const overloaded = panel.items.length > threshold;
+              return (
+                <section
+                  key={panel.id}
+                  aria-label={panel.title}
+                  className={`rounded-md border overflow-hidden ${
+                    overloaded
+                      ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/20'
+                      : 'border-slate-300 bg-white dark:bg-slate-900 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800">
+                    <div className="min-w-0">
+                      <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {panel.title}
+                      </h2>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {panel.subtitle}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono tabular-nums shrink-0">
+                      <div
+                        className={`text-xs font-bold ${
+                          overloaded ? 'text-amber-700 dark:text-amber-400' : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {panel.items.length}/{threshold}
+                      </div>
+                      {overloaded && (
+                        <div className="text-[10px] font-sans font-semibold text-amber-700 dark:text-amber-400">
+                          All strips visible — add tablet/2nd screen if &gt;{threshold}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {panel.items.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      No strips in {panel.title.toLowerCase()}
+                    </div>
+                  ) : compactRows ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-950/60">
+                            <th className="py-1.5 px-2 font-semibold">Callsign</th>
+                            <th className="py-1.5 px-2 font-semibold">Type/W</th>
+                            <th className="py-1.5 px-2 font-semibold">ADEP→ADES</th>
+                            <th className="py-1.5 px-2 font-semibold">RWY/Pos</th>
+                            <th className="py-1.5 px-2 font-semibold">FL</th>
+                            <th className="py-1.5 px-2 font-semibold">Time</th>
+                            <th className="py-1.5 px-2 font-semibold">SSR</th>
+                            <th className="py-1.5 px-2 font-semibold">State</th>
+                            <th className="py-1.5 px-2 font-semibold">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-900/15 font-mono tabular-nums">
+                          {panel.items.map((strip) => {
+                            const appearance = getStripAppearance(strip, config);
+                            const nextStep = getNextStep(strip);
+                            const isSelected = strip.id === selectedStripId;
+                            return (
+                              <tr
+                                key={strip.id}
+                                onClick={() => onSelectStrip(strip)}
+                                className={`${appearance.cssClass} cursor-pointer transition-all ${
+                                  isSelected ? 'ring-2 ring-inset ring-sky-700' : ''
+                                } hover:brightness-95`}
+                              >
+                                <td className="py-1.5 px-2 font-bold whitespace-nowrap">
+                                  <div className="flex items-center gap-1">
+                                    <span>{strip.callsign}</span>
+                                    <span className="text-[9px] font-sans font-bold px-1 rounded bg-black/15">
+                                      {appearance.textTag}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="py-1.5 px-2 whitespace-nowrap">
+                                  {strip.aircraftType}/{strip.wakeCategory}
+                                </td>
+                                <td className="py-1.5 px-2 whitespace-nowrap">
+                                  {strip.adep}→{strip.ades}
+                                </td>
+                                <td className="py-1.5 px-2 whitespace-nowrap">
+                                  {strip.runway || '—'}
+                                  {strip.takeoffPosition ? `/${strip.takeoffPosition}` : ''}
+                                </td>
+                                <td className="py-1.5 px-2 font-semibold whitespace-nowrap">
+                                  {strip.clearedLevel || strip.requestedLevel || '—'}
+                                </td>
+                                <td className="py-1.5 px-2 whitespace-nowrap">
+                                  {strip.actualTime || strip.estimatedTime || '—'}
+                                </td>
+                                <td className="py-1.5 px-2 whitespace-nowrap">
+                                  {strip.squawk || '—'}
+                                </td>
+                                <td className="py-1.5 px-2 text-[10px] font-sans font-semibold whitespace-nowrap">
+                                  <div>{getStateLabel(strip.kind, strip.state)}</div>
+                                  <div className="opacity-70">{strip.owner === 'CLOSED' ? 'CLOSED' : POSITION_LABELS[strip.owner]}</div>
+                                </td>
+                                <td
+                                  className="py-1.5 px-2 whitespace-nowrap font-sans"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {nextStep && strip.owner === activeRole && !strip.pendingHandoverId ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onAdvanceStrip(strip)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-semibold efs-focus"
+                                    >
+                                      <span>{nextStep.label}</span>
+                                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectStrip(strip)}
+                                      className="px-2 py-1 rounded bg-black/15 hover:bg-black/25 text-[10px] font-semibold efs-focus"
+                                    >
+                                      Open
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className={`p-2 min-h-[76px] space-y-2 ${layoutMode === 'photo_rack' ? 'efs-rack-rails' : ''}`}>
+                      {panel.items.map((strip) => (
+                        <FlightStripCard
+                          key={strip.id}
+                          strip={strip}
+                          config={config}
+                          activeRole={activeRole}
+                          isSelected={strip.id === selectedStripId}
+                          nowMs={nowMs}
+                          layoutMode={layoutMode}
+                          dropTargets={getValidDropTargets(strip, activeRole, strips, config)}
+                          onSelect={onSelectStrip}
+                          onAdvance={onAdvanceStrip}
+                          onRequestTransition={onRequestTransition}
+                          onAcceptHandover={onAcceptHandover}
+                          onRejectHandover={onRejectHandover}
+                          onCancelHandover={onCancelHandover}
+                          onReorder={onReorderStrip}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
           </div>
+
+          {activeRole === PositionRole.SUPERVISOR && twoTableGroups.overflights.length > 0 && (
+            <section
+              aria-label="Overflights Summary"
+              className="rounded-md border border-slate-300 bg-white dark:bg-slate-900 dark:border-slate-800 overflow-hidden"
+            >
+              <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Overflights (Area / ACC)
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Violet (ET) &amp; White (UAE/QTR) strips — Supervisor overview only; not displayed on Tower/Ground desks.
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                  {twoTableGroups.overflights.length}
+                </span>
+              </div>
+              <div className="p-2 grid grid-cols-1 xl:grid-cols-2 gap-2">
+                {twoTableGroups.overflights.map((strip) => (
+                  <FlightStripCard
+                    key={strip.id}
+                    strip={strip}
+                    config={config}
+                    activeRole={activeRole}
+                    isSelected={strip.id === selectedStripId}
+                    nowMs={nowMs}
+                    layoutMode={layoutMode}
+                    dropTargets={getValidDropTargets(strip, activeRole, strips, config)}
+                    onSelect={onSelectStrip}
+                    onAdvance={onAdvanceStrip}
+                    onRequestTransition={onRequestTransition}
+                    onAcceptHandover={onAcceptHandover}
+                    onRejectHandover={onRejectHandover}
+                    onCancelHandover={onCancelHandover}
+                    onReorder={onReorderStrip}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       ) : (
         <DndContext

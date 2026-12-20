@@ -1816,12 +1816,17 @@ export class FirestoreStripRepository implements StripRepository {
     requestedLevel: string;
     actor: ActorContext;
     note?: string;
+    scope?: 'TOWER_APPROACH' | 'APPROACH_ACC';
   }): Promise<{ ok: boolean; error?: string }> {
+    const scope = params.scope ?? 'TOWER_APPROACH';
     if (params.actor.positionRole === PositionRole.SUPERVISOR) {
       return { ok: false, error: 'Supervisor is read-only and cannot request level coordination.' };
     }
-    if (params.actor.positionRole !== PositionRole.TOWER && !params.actor.isAdmin) {
+    if (scope === 'TOWER_APPROACH' && params.actor.positionRole !== PositionRole.TOWER && !params.actor.isAdmin) {
       return { ok: false, error: 'Only Tower may request departure level coordination from Approach.' };
+    }
+    if (scope === 'APPROACH_ACC' && params.actor.positionRole !== PositionRole.APPROACH && !params.actor.isAdmin) {
+      return { ok: false, error: 'Only Approach may request FL/route/time coordination from Area (ACC).' };
     }
     const stripRef = doc(db, 'strips', params.stripId);
     try {
@@ -1829,11 +1834,14 @@ export class FirestoreStripRepository implements StripRepository {
         const snap = await tx.get(stripRef);
         if (!snap.exists()) throw new Error('Strip not found.');
         const strip = stripServerTime(snap.data() as Record<string, unknown>) as unknown as Strip;
-        if (strip.kind !== StripKind.DEPARTURE) throw new Error('Coordination requests apply to departures.');
+        if (scope === 'TOWER_APPROACH' && strip.kind !== StripKind.DEPARTURE) {
+          throw new Error('Tower → Approach level coordination requests apply to departures.');
+        }
         const nowIso = new Date().toISOString();
         const reqId = makeId('coord');
         const level = params.requestedLevel.toUpperCase().slice(0, 12);
-        const note = (params.note ?? `Request ${level}`).slice(0, 240);
+        const note = (params.note || `Request ${level}`).slice(0, 240);
+        const targetUnit = scope === 'APPROACH_ACC' ? 'Area (ACC)' : 'Approach';
 
         tx.set(doc(db, 'coordinationRequests', reqId), {
           id: reqId,
@@ -1848,7 +1856,7 @@ export class FirestoreStripRepository implements StripRepository {
           requestedByUid: params.actor.uid,
           requestedByRole: params.actor.positionRole,
           status: 'REQUESTED',
-          scope: 'TOWER_APPROACH',
+          scope,
           respondedAtUtc: '',
           respondedByUid: '',
           respondedByRole: '',
@@ -1857,7 +1865,9 @@ export class FirestoreStripRepository implements StripRepository {
         });
 
         tx.update(stripRef, {
-          coordinationStatus: 'REQUESTED',
+          ...(scope === 'APPROACH_ACC'
+            ? { accCoordinationStatus: 'REQUESTED' }
+            : { coordinationStatus: 'REQUESTED' }),
           coordinationNote: note,
           version: strip.version + 1,
           updatedAt: nowIso,
@@ -1870,7 +1880,7 @@ export class FirestoreStripRepository implements StripRepository {
           action: 'COORD_REQUEST',
           fromState: strip.state,
           toState: strip.state,
-          detail: `Requested ${level} from Approach (${strip.route})`,
+          detail: `Requested ${level} from ${targetUnit} (${strip.route})${note ? ` · ${note}` : ''}`,
         });
         tx.set(doc(db, 'auditEvents', ev.id), ev.data);
       });
@@ -1891,9 +1901,6 @@ export class FirestoreStripRepository implements StripRepository {
     if (params.actor.positionRole === PositionRole.SUPERVISOR) {
       return { ok: false, error: 'Supervisor is read-only and cannot respond to level coordination.' };
     }
-    if (params.actor.positionRole !== PositionRole.APPROACH && !params.actor.isAdmin) {
-      return { ok: false, error: 'Only Approach may confirm or reject level coordination requests.' };
-    }
     const reqRef = doc(db, 'coordinationRequests', params.requestId);
     const stripRef = doc(db, 'strips', params.stripId);
     try {
@@ -1904,9 +1911,18 @@ export class FirestoreStripRepository implements StripRepository {
         const strip = stripServerTime(stripSnap.data() as Record<string, unknown>) as unknown as Strip;
         if (req.status !== 'REQUESTED') throw new Error('Request has already been resolved.');
 
+        const isAccScope = req.scope === 'APPROACH_ACC';
+        if (isAccScope && params.actor.positionRole !== PositionRole.AREA && !params.actor.isAdmin) {
+          throw new Error('Only Area (ACC) may confirm or reject Approach → Area requests.');
+        }
+        if (!isAccScope && params.actor.positionRole !== PositionRole.APPROACH && !params.actor.isAdmin) {
+          throw new Error('Only Approach may confirm or reject Tower → Approach level requests.');
+        }
+
         const nowIso = new Date().toISOString();
         const level = (params.confirmedLevel || req.requestedLevel).toUpperCase().slice(0, 12);
         const note = (params.note ?? req.note).slice(0, 240);
+        const responderLabel = isAccScope ? 'Area (ACC)' : 'Approach';
 
         tx.update(reqRef, {
           status: params.decision,
@@ -1919,8 +1935,13 @@ export class FirestoreStripRepository implements StripRepository {
         });
 
         tx.update(stripRef, {
-          coordinationStatus: params.decision,
-          coordinationNote: (params.decision === 'CONFIRMED' ? `Confirmed ${level}` : `Rejected${note ? ` · ${note}` : ''}`).slice(0, 240),
+          ...(isAccScope
+            ? { accCoordinationStatus: params.decision }
+            : { coordinationStatus: params.decision }),
+          coordinationNote: (params.decision === 'CONFIRMED'
+            ? `${responderLabel} confirmed ${level}`
+            : `${responderLabel} rejected${note ? ` · ${note}` : ''}`
+          ).slice(0, 240),
           clearedLevel: params.decision === 'CONFIRMED' ? level : strip.clearedLevel,
           version: strip.version + 1,
           updatedAt: nowIso,
@@ -1933,7 +1954,7 @@ export class FirestoreStripRepository implements StripRepository {
           action: params.decision === 'CONFIRMED' ? 'COORD_CONFIRM' : 'COORD_REJECT',
           fromState: strip.state,
           toState: strip.state,
-          detail: `Approach ${params.decision} ${level}${note ? ` — ${note}` : ''}`,
+          detail: `${responderLabel} ${params.decision} ${level}${note ? ` — ${note}` : ''}`,
         });
         tx.set(doc(db, 'auditEvents', ev.id), ev.data);
       });
