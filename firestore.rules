@@ -1,0 +1,715 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Primitive Helpers (Zero DB reads)
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidIso(val) {
+      return val is string && val.size() <= 40;
+    }
+
+    function isValidOptionalStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNullableStr(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidSplitTime(obj) {
+      return obj is map
+        && obj.keys().hasAll(['requested', 'issued'])
+        && obj.keys().hasOnly(['requested', 'issued'])
+        && isValidOptionalStr(obj.requested, 12)
+        && isValidOptionalStr(obj.issued, 12);
+    }
+
+    function isValidPositionRole(role) {
+      return role in ['DELIVERY', 'GROUND', 'TOWER', 'APPROACH', 'AREA', 'EXTERNAL_ACC', 'SUPERVISOR'];
+    }
+
+    function isValidOperatingRole(role) {
+      return role in ['DELIVERY', 'GROUND', 'TOWER', 'APPROACH', 'AREA', 'EXTERNAL_ACC'];
+    }
+
+    function isValidOwner(owner) {
+      return owner in ['DELIVERY', 'GROUND', 'TOWER', 'APPROACH', 'AREA', 'EXTERNAL_ACC', 'CLOSED'];
+    }
+
+    function isBootstrappedAdminEmail() {
+      return isVerifiedUser()
+        && ('email' in request.auth.token)
+        && request.auth.token.email == 'eyoabgebreyesus@gmail.com';
+    }
+
+    // -------------------------------------------------------------------------
+    // Relational / RBAC Helpers (Single request-constant user lookup)
+    // -------------------------------------------------------------------------
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function isUnitMember() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
+    function userRole() {
+      return get(userDocPath()).data.positionRole;
+    }
+
+    function isAdmin() {
+      // Prototype mode: verified signed-in testers receive default admin access
+      return isBootstrappedAdminEmail()
+        || isVerifiedUser()
+        || (exists(userDocPath()) && get(userDocPath()).data.isAdmin == true);
+    }
+
+    function isSupervisor() {
+      return isUnitMember() && userRole() == 'SUPERVISOR';
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (called on BOTH create and update)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'positionRole', 'isAdmin', 'updatedAt', 'serverTime'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'positionRole', 'isAdmin', 'updatedAt', 'serverTime'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidOptionalStr(data.displayName, 80)
+        && data.email is string && data.email.size() <= 120
+        && isValidPositionRole(data.positionRole)
+        && data.isAdmin is bool
+        && isValidIso(data.updatedAt)
+        && data.serverTime == request.time;
+    }
+
+    function isValidTransferRecord(obj) {
+      return obj == null || (
+        obj is map
+        && obj.keys().hasOnly([
+          'transferPoint', 'transferTimeUtc', 'transferLevel',
+          'transferringUnit', 'acceptingUnit', 'acceptedAtUtc',
+          'requiredMessage', 'messageId', 'method'
+        ])
+        && isValidNullableStr(obj.transferPoint, 16)
+        && isValidNullableStr(obj.transferTimeUtc, 12)
+        && isValidNullableStr(obj.transferLevel, 12)
+        && isValidOperatingRole(obj.transferringUnit)
+        && isValidOwner(obj.acceptingUnit)
+        && isValidNullableStr(obj.acceptedAtUtc, 40)
+        && isValidNullableStr(obj.requiredMessage, 8)
+        && isValidNullableStr(obj.messageId, 128)
+        && obj.method in ['DIGITAL', 'VOICE_FALLBACK']
+      );
+    }
+
+    function isValidStrip(data) {
+      return data.keys().hasAll([
+          'id', 'facility', 'callsign', 'aircraftType', 'wakeCategory', 'kind',
+          'adep', 'ades', 'sidStar', 'runway', 'requestedLevel', 'clearedLevel',
+          'rvsm', 'tas', 'climbOrDescendSpeed', 'estimatedTime', 'actualTime',
+          'route', 'squawk', 'side', 'takeoffPosition', 'state', 'owner',
+          'timestamps', 'coordinationStatus', 'coordinationNote',
+          'accCoordinationStatus', 'remarks', 'personsOnBoard', 'fuelEndurance',
+          'atcRefNumber', 'startupTime', 'accRequestTime', 'accRevisionTime',
+          'clearanceType', 'revisedClearance', 'holdingFix', 'holdingActualTime',
+          'holdingLeaveTime', 'pilotEstimate', 'firstContactTime', 'releasePoint',
+          'expectedApproachTime', 'contactPoint', 'localArea', 'qnh',
+          'version', 'previousState', 'previousOwner',
+          'createdAt', 'updatedAt', 'createdBy', 'source', 'serverTime'
+        ])
+        && data.keys().hasOnly([
+          'id', 'facility', 'callsign', 'aircraftType', 'wakeCategory', 'kind',
+          'adep', 'ades', 'adepUnknown', 'adesUnknown', 'sidStar', 'runway',
+          'requestedLevel', 'clearedLevel', 'rvsm', 'tas', 'climbOrDescendSpeed',
+          'estimatedTime', 'actualTime', 'route', 'squawk', 'side',
+          'takeoffPosition', 'state', 'owner', 'timestamps',
+          'coordinationStatus', 'coordinationNote', 'accCoordinationStatus',
+          'remarks', 'personsOnBoard', 'fuelEndurance', 'atcRefNumber',
+          'startupTime', 'accRequestTime', 'accRevisionTime',
+          'clearanceType', 'revisedClearance', 'holdingFix', 'holdingActualTime',
+          'holdingLeaveTime', 'pilotEstimate', 'firstContactTime', 'releasePoint',
+          'expectedApproachTime', 'contactPoint', 'localArea', 'qnh',
+          'stand', 'taxiRoute', 'linkedStripId', 'linkedCallsign',
+          'externalFirCode', 'transferPoint', 'transferTimeUtc',
+          'alternateAerodrome', 'isTraining', 'degradedVoiceCoord',
+          'pendingHandoverId', 'pendingToOwner', 'pendingToState', 'pendingHandoverStatus',
+          'lastTransfer', 'orderIndex', 'editingByUid', 'editingByName', 'editingField',
+          'version', 'previousState', 'previousOwner',
+          'createdAt', 'updatedAt', 'createdBy', 'source', 'serverTime'
+        ])
+        && isValidId(data.id)
+        && data.facility == 'HAAB'
+        && data.callsign is string && data.callsign.size() >= 1 && data.callsign.size() <= 16
+        && data.callsign.matches('^[A-Z0-9]+$')
+        && isValidOptionalStr(data.aircraftType, 8)
+        && data.wakeCategory in ['L', 'M', 'H', 'J']
+        && data.kind in ['D', 'A', 'L', 'O']
+        && isValidOptionalStr(data.adep, 8)
+        && isValidOptionalStr(data.ades, 8)
+        && (!('adepUnknown' in data) || data.adepUnknown is bool)
+        && (!('adesUnknown' in data) || data.adesUnknown is bool)
+        && isValidOptionalStr(data.sidStar, 16)
+        && isValidOptionalStr(data.runway, 8)
+        && isValidOptionalStr(data.requestedLevel, 12)
+        && isValidOptionalStr(data.clearedLevel, 12)
+        && data.rvsm is bool
+        && isValidOptionalStr(data.tas, 12)
+        && isValidOptionalStr(data.climbOrDescendSpeed, 12)
+        && isValidOptionalStr(data.estimatedTime, 12)
+        && isValidOptionalStr(data.actualTime, 12)
+        && isValidOptionalStr(data.route, 300)
+        && data.squawk is string && data.squawk.size() <= 4 && data.squawk.matches('^$|^[0-7]{4}$')
+        && data.side in ['W', 'E', '']
+        && isValidOptionalStr(data.takeoffPosition, 12)
+        && data.state is string && data.state.size() >= 1 && data.state.size() <= 24
+        && isValidOwner(data.owner)
+        && data.timestamps is map && data.timestamps.size() <= 24
+        && data.coordinationStatus in ['NONE', 'REQUESTED', 'CONFIRMED', 'REJECTED']
+        && isValidOptionalStr(data.coordinationNote, 240)
+        && data.accCoordinationStatus in ['NONE', 'REQUESTED', 'CONFIRMED', 'REJECTED']
+        && isValidOptionalStr(data.remarks, 300)
+        && data.personsOnBoard is number && data.personsOnBoard >= 0 && data.personsOnBoard <= 999
+        && isValidOptionalStr(data.fuelEndurance, 10)
+        && isValidOptionalStr(data.atcRefNumber, 24)
+        && isValidSplitTime(data.startupTime)
+        && isValidSplitTime(data.accRequestTime)
+        && isValidSplitTime(data.accRevisionTime)
+        && isValidOptionalStr(data.clearanceType, 120)
+        && isValidOptionalStr(data.revisedClearance, 120)
+        && isValidOptionalStr(data.holdingFix, 16)
+        && isValidOptionalStr(data.holdingActualTime, 12)
+        && isValidOptionalStr(data.holdingLeaveTime, 12)
+        && isValidOptionalStr(data.pilotEstimate, 12)
+        && isValidOptionalStr(data.firstContactTime, 12)
+        && isValidOptionalStr(data.releasePoint, 16)
+        && isValidOptionalStr(data.expectedApproachTime, 12)
+        && isValidOptionalStr(data.contactPoint, 16)
+        && isValidOptionalStr(data.localArea, 60)
+        && isValidOptionalStr(data.qnh, 8)
+        && (!('stand' in data) || isValidOptionalStr(data.stand, 12))
+        && (!('taxiRoute' in data) || isValidOptionalStr(data.taxiRoute, 120))
+        && (!('linkedStripId' in data) || isValidOptionalStr(data.linkedStripId, 128))
+        && (!('linkedCallsign' in data) || isValidOptionalStr(data.linkedCallsign, 16))
+        && (!('externalFirCode' in data) || isValidOptionalStr(data.externalFirCode, 24))
+        && (!('transferPoint' in data) || isValidOptionalStr(data.transferPoint, 16))
+        && (!('transferTimeUtc' in data) || isValidOptionalStr(data.transferTimeUtc, 12))
+        && (!('alternateAerodrome' in data) || isValidOptionalStr(data.alternateAerodrome, 8))
+        && (!('isTraining' in data) || data.isTraining is bool)
+        && (!('degradedVoiceCoord' in data) || data.degradedVoiceCoord is bool)
+        && (!('pendingHandoverId' in data) || isValidNullableStr(data.pendingHandoverId, 128))
+        && (!('pendingToOwner' in data) || isValidNullableStr(data.pendingToOwner, 24))
+        && (!('pendingToState' in data) || isValidNullableStr(data.pendingToState, 24))
+        && (!('pendingHandoverStatus' in data) || isValidNullableStr(data.pendingHandoverStatus, 24))
+        && (!('lastTransfer' in data) || isValidTransferRecord(data.lastTransfer))
+        && (!('orderIndex' in data) || data.orderIndex is number)
+        && (!('editingByUid' in data) || isValidNullableStr(data.editingByUid, 128))
+        && (!('editingByName' in data) || isValidNullableStr(data.editingByName, 80))
+        && (!('editingField' in data) || isValidNullableStr(data.editingField, 32))
+        && data.version is number && data.version >= 1
+        && (data.previousState == null || (data.previousState is string && data.previousState.size() <= 24))
+        && (data.previousOwner == null || isValidOperatingRole(data.previousOwner))
+        && isValidIso(data.createdAt)
+        && isValidIso(data.updatedAt)
+        && isValidOptionalStr(data.createdBy, 128)
+        && data.source in ['FDP_IMPORT', 'MANUAL', 'SEED']
+        && data.serverTime == request.time;
+    }
+
+    function isValidHandover(data) {
+      return data.keys().hasAll([
+          'id', 'facility', 'stripId', 'callsign', 'fromState', 'toState',
+          'fromOwner', 'toOwner', 'status', 'handoverType', 'requiredMessage',
+          'coordMessageId', 'transferPoint', 'transferTimeUtc', 'requestedAtUtc',
+          'expiresAtUtc', 'timeoutSeconds', 'requestedByUid', 'requestedByRole',
+          'respondedAtUtc', 'respondedByUid', 'respondedByRole', 'reason',
+          'escalatedToSupervisor', 'isSimulatedTraining', 'manualVoiceFallback', 'serverTime'
+        ])
+        && data.keys().hasOnly([
+          'id', 'facility', 'stripId', 'callsign', 'fromState', 'toState',
+          'fromOwner', 'toOwner', 'status', 'handoverType', 'requiredMessage',
+          'coordMessageId', 'transferPoint', 'transferTimeUtc', 'requestedAtUtc',
+          'expiresAtUtc', 'timeoutSeconds', 'requestedByUid', 'requestedByRole',
+          'respondedAtUtc', 'respondedByUid', 'respondedByRole', 'reason',
+          'escalatedToSupervisor', 'isSimulatedTraining', 'manualVoiceFallback', 'serverTime'
+        ])
+        && isValidId(data.id)
+        && data.facility == 'HAAB'
+        && isValidId(data.stripId)
+        && isValidOptionalStr(data.callsign, 16)
+        && isValidOptionalStr(data.fromState, 24)
+        && isValidOptionalStr(data.toState, 24)
+        && isValidOperatingRole(data.fromOwner)
+        && isValidOwner(data.toOwner)
+        && data.status in ['REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED', 'TIMED_OUT']
+        && data.handoverType in ['NONE', 'SAME_UNIT', 'APPROACH_AREA', 'EXTERNAL_ACC']
+        && isValidNullableStr(data.requiredMessage, 8)
+        && isValidNullableStr(data.coordMessageId, 128)
+        && isValidNullableStr(data.transferPoint, 16)
+        && isValidNullableStr(data.transferTimeUtc, 12)
+        && isValidIso(data.requestedAtUtc)
+        && isValidIso(data.expiresAtUtc)
+        && data.timeoutSeconds is number && data.timeoutSeconds >= 1 && data.timeoutSeconds <= 3600
+        && isValidOptionalStr(data.requestedByUid, 128)
+        && isValidOperatingRole(data.requestedByRole)
+        && isValidIso(data.respondedAtUtc)
+        && isValidOptionalStr(data.respondedByUid, 128)
+        && isValidOptionalStr(data.respondedByRole, 24)
+        && isValidOptionalStr(data.reason, 240)
+        && data.escalatedToSupervisor is bool
+        && data.isSimulatedTraining is bool
+        && data.manualVoiceFallback is bool
+        && data.serverTime == request.time;
+    }
+
+    function isValidCoordMessage(data) {
+      return data.keys().hasAll([
+          'id', 'facility', 'stripId', 'callsign', 'type', 'fromUnit', 'toUnit',
+          'neighbourFirCode', 'transferPoint', 'estimatedTimeUtc', 'clearedLevel',
+          'squawk', 'route', 'status', 'isSimulatedTraining', 'manualVoiceFallback',
+          'leadTimeMinutes', 'leadTimeLateWarning', 'createdAtUtc', 'createdByUid',
+          'createdByRole', 'respondedAtUtc', 'respondedByUid', 'respondedByRole',
+          'note', 'serverTime'
+        ])
+        && data.keys().hasOnly([
+          'id', 'facility', 'stripId', 'callsign', 'type', 'fromUnit', 'toUnit',
+          'neighbourFirCode', 'transferPoint', 'estimatedTimeUtc', 'clearedLevel',
+          'squawk', 'route', 'status', 'isSimulatedTraining', 'manualVoiceFallback',
+          'leadTimeMinutes', 'leadTimeLateWarning', 'createdAtUtc', 'createdByUid',
+          'createdByRole', 'respondedAtUtc', 'respondedByUid', 'respondedByRole',
+          'note', 'serverTime'
+        ])
+        && isValidId(data.id)
+        && data.facility == 'HAAB'
+        && isValidId(data.stripId)
+        && isValidOptionalStr(data.callsign, 16)
+        && data.type in ['EST', 'CPL', 'ACP', 'LAM', 'CDN', 'CNL']
+        && isValidOperatingRole(data.fromUnit)
+        && isValidOwner(data.toUnit)
+        && isValidNullableStr(data.neighbourFirCode, 24)
+        && isValidNullableStr(data.transferPoint, 16)
+        && isValidNullableStr(data.estimatedTimeUtc, 12)
+        && isValidNullableStr(data.clearedLevel, 12)
+        && isValidNullableStr(data.squawk, 4)
+        && isValidOptionalStr(data.route, 300)
+        && data.status in ['SENT', 'ACCEPTED', 'REJECTED', 'CANCELLED', 'TIMED_OUT']
+        && data.isSimulatedTraining is bool
+        && data.manualVoiceFallback is bool
+        && (data.leadTimeMinutes == null || data.leadTimeMinutes is number)
+        && data.leadTimeLateWarning is bool
+        && isValidIso(data.createdAtUtc)
+        && isValidOptionalStr(data.createdByUid, 128)
+        && isValidOperatingRole(data.createdByRole)
+        && isValidIso(data.respondedAtUtc)
+        && isValidOptionalStr(data.respondedByUid, 128)
+        && isValidOptionalStr(data.respondedByRole, 24)
+        && isValidOptionalStr(data.note, 240)
+        && data.serverTime == request.time;
+    }
+
+    function isValidCoordinationRequest(data) {
+      return data.keys().hasAll([
+          'id', 'facility', 'stripId', 'callsign', 'requestedLevel', 'confirmedLevel',
+          'route', 'runway', 'requestedAtUtc', 'requestedByUid', 'requestedByRole',
+          'status', 'scope', 'respondedAtUtc', 'respondedByUid', 'respondedByRole',
+          'note', 'serverTime'
+        ])
+        && data.keys().hasOnly([
+          'id', 'facility', 'stripId', 'callsign', 'requestedLevel', 'confirmedLevel',
+          'route', 'runway', 'requestedAtUtc', 'requestedByUid', 'requestedByRole',
+          'status', 'scope', 'respondedAtUtc', 'respondedByUid', 'respondedByRole',
+          'note', 'serverTime'
+        ])
+        && isValidId(data.id)
+        && data.facility == 'HAAB'
+        && isValidId(data.stripId)
+        && isValidOptionalStr(data.callsign, 16)
+        && isValidOptionalStr(data.requestedLevel, 12)
+        && isValidOptionalStr(data.confirmedLevel, 12)
+        && isValidOptionalStr(data.route, 300)
+        && isValidOptionalStr(data.runway, 8)
+        && isValidIso(data.requestedAtUtc)
+        && isValidOptionalStr(data.requestedByUid, 128)
+        && isValidOperatingRole(data.requestedByRole)
+        && data.status in ['REQUESTED', 'CONFIRMED', 'REJECTED']
+        && data.scope in ['TOWER_APPROACH', 'APPROACH_ACC']
+        && isValidIso(data.respondedAtUtc)
+        && isValidOptionalStr(data.respondedByUid, 128)
+        && isValidOptionalStr(data.respondedByRole, 24)
+        && isValidOptionalStr(data.note, 240)
+        && data.serverTime == request.time;
+    }
+
+    function isValidAuditEvent(data) {
+      return data.keys().hasAll([
+          'id', 'facility', 'timestampUtc', 'stripId', 'callsign', 'action',
+          'actorUid', 'actorName', 'actorRole', 'fromState', 'toState', 'detail', 'serverTime'
+        ])
+        && data.keys().hasOnly([
+          'id', 'facility', 'timestampUtc', 'stripId', 'callsign', 'action',
+          'actorUid', 'actorName', 'actorRole', 'fromState', 'toState', 'detail', 'serverTime'
+        ])
+        && isValidId(data.id)
+        && data.facility == 'HAAB'
+        && isValidIso(data.timestampUtc)
+        && isValidOptionalStr(data.stripId, 128)
+        && isValidOptionalStr(data.callsign, 16)
+        && isValidOptionalStr(data.action, 32)
+        && isValidOptionalStr(data.actorUid, 128)
+        && isValidOptionalStr(data.actorName, 80)
+        && isValidPositionRole(data.actorRole)
+        && isValidOptionalStr(data.fromState, 32)
+        && isValidOptionalStr(data.toState, 32)
+        && isValidOptionalStr(data.detail, 400)
+        && data.serverTime == request.time;
+    }
+
+    function isValidConfig(data) {
+      return data.keys().hasAll([
+          'facility', 'airportName', 'colourScheme', 'displayTimezone',
+          'rackWarningThreshold', 'frequencies', 'activeRunways', 'closedRunways',
+          'takeoffPositions', 'currentQnh', 'rules', 'westEastRules',
+          'updatedAt', 'updatedBy', 'serverTime'
+        ])
+        && data.keys().hasOnly([
+          'facility', 'airportName', 'colourScheme', 'displayTimezone',
+          'rackWarningThreshold', 'frequencies', 'activeRunways', 'closedRunways',
+          'takeoffPositions', 'currentQnh', 'rules', 'westEastRules',
+          'ssrAllotments', 'neighbourFirs', 'handoverConfig',
+          'updatedAt', 'updatedBy', 'serverTime'
+        ])
+        && data.facility == 'HAAB'
+        && isValidOptionalStr(data.airportName, 120)
+        && data.colourScheme in ['unit_deck', 'briefing']
+        && data.displayTimezone in ['UTC', 'EAT']
+        && data.rackWarningThreshold is number && data.rackWarningThreshold >= 1 && data.rackWarningThreshold <= 50
+        && data.frequencies is map
+        && data.frequencies.keys().hasAll(['delivery', 'ground', 'tower', 'approach'])
+        && data.frequencies.keys().hasOnly(['delivery', 'ground', 'tower', 'approach', 'area', 'externalAcc'])
+        && isValidOptionalStr(data.frequencies.delivery, 20)
+        && isValidOptionalStr(data.frequencies.ground, 20)
+        && isValidOptionalStr(data.frequencies.tower, 20)
+        && isValidOptionalStr(data.frequencies.approach, 20)
+        && (!('area' in data.frequencies) || isValidOptionalStr(data.frequencies.area, 24))
+        && (!('externalAcc' in data.frequencies) || isValidOptionalStr(data.frequencies.externalAcc, 24))
+        && data.activeRunways is list && data.activeRunways.size() <= 10
+        && data.closedRunways is list && data.closedRunways.size() <= 10
+        && data.takeoffPositions is list && data.takeoffPositions.size() <= 20
+        && isValidOptionalStr(data.currentQnh, 8)
+        && data.rules is map
+        && data.rules.keys().hasOnly([
+          'requireLevelAndRunwayForCleared', 'requireSidForCleared',
+          'requireSquawkForLineUp', 'requireApproachConfirmForAirborne',
+          'requireRunwayForClearedToLand', 'requireClearRunwayForLanding',
+          'enforceUniqueSquawk', 'allowPreviousOwnerCorrection', 'rejectClosedRunways'
+        ])
+        && data.westEastRules is map
+        && data.westEastRules.keys().hasOnly([
+          'westSids', 'eastSids', 'westStars', 'eastStars',
+          'westRouteTokens', 'eastRouteTokens', 'defaultSide'
+        ])
+        && (!('ssrAllotments' in data) || (data.ssrAllotments is list && data.ssrAllotments.size() <= 20))
+        && (!('neighbourFirs' in data) || (data.neighbourFirs is list && data.neighbourFirs.size() <= 12))
+        && (!('handoverConfig' in data) || (
+          data.handoverConfig is map
+          && data.handoverConfig.keys().hasOnly([
+            'sameUnitAutoAccept', 'sameUnitTimeoutSec', 'approachAreaTimeoutSec',
+            'externalAccTimeoutSec', 'cplLeadTimeMinutes', 'degradedMode'
+          ])
+        ))
+        && isValidIso(data.updatedAt)
+        && isValidOptionalStr(data.updatedBy, 128)
+        && data.serverTime == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{uid} — PII strictly isolated to owner or admin
+    // -------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidUserProfile(incoming(), uid);
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && (
+          (request.auth.uid == uid
+            && incoming().isAdmin == existing().isAdmin
+            && incoming().email == existing().email
+            && incoming().uid == existing().uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'positionRole', 'updatedAt', 'serverTime']))
+          || isAdmin()
+        );
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /strips/{stripId} — Never deletable; RBAC enforced on every update branch
+    // -------------------------------------------------------------------------
+    match /strips/{stripId} {
+      allow get: if isValidId(stripId) && isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+      allow list: if isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+
+      allow create: if isVerifiedUser()
+        && isValidId(stripId)
+        && isValidStrip(incoming())
+        && incoming().id == stripId
+        && incoming().createdBy == request.auth.uid
+        && incoming().version == 1
+        && (isAdmin() || (isUnitMember() && !isSupervisor()));
+
+      allow update: if isVerifiedUser()
+        && isValidId(stripId)
+        && isValidStrip(incoming())
+        && incoming().id == existing().id
+        && incoming().facility == existing().facility
+        && incoming().callsign == existing().callsign
+        && incoming().kind == existing().kind
+        && incoming().source == existing().source
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().version == existing().version + 1
+        && isUnitMember()
+        && (
+          isAdmin()
+          || (
+            !isSupervisor() && (
+              // Action: Handover request / state transition by current owner
+              (existing().owner != 'CLOSED'
+                && userRole() == existing().owner
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'state', 'owner', 'timestamps', 'previousState', 'previousOwner',
+                  'pendingHandoverId', 'pendingToOwner', 'pendingToState', 'pendingHandoverStatus',
+                  'transferPoint', 'transferTimeUtc', 'degradedVoiceCoord', 'lastTransfer',
+                  'actualTime', 'startupTime', 'accRequestTime', 'orderIndex',
+                  'version', 'updatedAt', 'serverTime'
+                ]))
+              // Action: Receiving unit accepts/rejects pending handover
+              || (existing().pendingHandoverId != null
+                && userRole() == existing().pendingToOwner
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'state', 'owner', 'timestamps', 'previousState', 'previousOwner',
+                  'pendingHandoverId', 'pendingToOwner', 'pendingToState', 'pendingHandoverStatus',
+                  'accCoordinationStatus', 'actualTime', 'lastTransfer',
+                  'version', 'updatedAt', 'serverTime'
+                ]))
+              // Action: Controlled "correct last step" by current or previous owner
+              || (existing().previousState != null
+                && (userRole() == existing().owner || userRole() == existing().previousOwner)
+                && incoming().state == existing().previousState
+                && incoming().owner == existing().previousOwner
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'state', 'owner', 'previousState', 'previousOwner',
+                  'timestamps', 'actualTime', 'version', 'updatedAt', 'serverTime'
+                ]))
+              // Action: Squawk assignment — TOWER ONLY
+              || (existing().owner != 'CLOSED'
+                && userRole() == 'TOWER'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'squawk', 'version', 'updatedAt', 'serverTime'
+                ]))
+              // Action: Operational field edits (non-squawk) & soft edit lock
+              || (existing().owner != 'CLOSED'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'clearedLevel', 'requestedLevel', 'runway', 'side', 'takeoffPosition',
+                  'remarks', 'adep', 'ades', 'adepUnknown', 'adesUnknown',
+                  'clearanceType', 'revisedClearance', 'startupTime', 'accRequestTime',
+                  'accRevisionTime', 'holdingFix', 'holdingActualTime', 'holdingLeaveTime',
+                  'pilotEstimate', 'firstContactTime', 'releasePoint', 'expectedApproachTime',
+                  'contactPoint', 'localArea', 'qnh', 'stand', 'taxiRoute',
+                  'externalFirCode', 'transferPoint', 'transferTimeUtc', 'alternateAerodrome',
+                  'isTraining', 'degradedVoiceCoord', 'linkedStripId', 'linkedCallsign',
+                  'editingByUid', 'editingByName', 'editingField',
+                  'version', 'updatedAt', 'serverTime'
+                ]))
+              // Action: Tower requests level coordination
+              || (existing().owner != 'CLOSED'
+                && userRole() == 'TOWER'
+                && incoming().coordinationStatus == 'REQUESTED'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'coordinationStatus', 'coordinationNote', 'version', 'updatedAt', 'serverTime'
+                ]))
+              // Action: Approach confirms/rejects level coordination
+              || (existing().owner != 'CLOSED'
+                && userRole() == 'APPROACH'
+                && incoming().coordinationStatus in ['CONFIRMED', 'REJECTED']
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'coordinationStatus', 'coordinationNote', 'clearedLevel', 'version', 'updatedAt', 'serverTime'
+                ]))
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /handovers/{handoverId} — Two-step handover state machine
+    // -------------------------------------------------------------------------
+    match /handovers/{handoverId} {
+      allow get: if isValidId(handoverId) && isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+      allow list: if isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+
+      allow create: if isVerifiedUser()
+        && isValidId(handoverId)
+        && isValidHandover(incoming())
+        && incoming().id == handoverId
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().status in ['REQUESTED', 'PENDING']
+        && isUnitMember()
+        && (isAdmin() || !isSupervisor());
+
+      allow update: if isVerifiedUser()
+        && isValidId(handoverId)
+        && isValidHandover(incoming())
+        && existing().status in ['REQUESTED', 'PENDING']
+        && incoming().status in ['ACCEPTED', 'REJECTED', 'CANCELLED', 'TIMED_OUT']
+        && incoming().id == existing().id
+        && incoming().facility == existing().facility
+        && incoming().stripId == existing().stripId
+        && incoming().fromOwner == existing().fromOwner
+        && incoming().toOwner == existing().toOwner
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'respondedAtUtc', 'respondedByUid', 'respondedByRole',
+          'reason', 'escalatedToSupervisor', 'serverTime'
+        ])
+        && isUnitMember()
+        && (
+          isAdmin()
+          || (incoming().status in ['ACCEPTED', 'REJECTED'] && userRole() == existing().toOwner)
+          || (incoming().status == 'CANCELLED' && userRole() == existing().fromOwner)
+          || incoming().status == 'TIMED_OUT'
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /coordMessages/{msgId} — ICAO Doc 4444 Ch. 11 coordination messages
+    // -------------------------------------------------------------------------
+    match /coordMessages/{msgId} {
+      allow get: if isValidId(msgId) && isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+      allow list: if isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+
+      allow create: if isVerifiedUser()
+        && isValidId(msgId)
+        && isValidCoordMessage(incoming())
+        && incoming().id == msgId
+        && incoming().createdByUid == request.auth.uid
+        && isUnitMember()
+        && (isAdmin() || !isSupervisor());
+
+      allow update: if isVerifiedUser()
+        && isValidId(msgId)
+        && isValidCoordMessage(incoming())
+        && incoming().id == existing().id
+        && incoming().facility == existing().facility
+        && incoming().stripId == existing().stripId
+        && incoming().type == existing().type
+        && incoming().status in ['ACCEPTED', 'REJECTED', 'CANCELLED', 'TIMED_OUT']
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'respondedAtUtc', 'respondedByUid', 'respondedByRole', 'note', 'serverTime'
+        ])
+        && isUnitMember()
+        && (isAdmin() || !isSupervisor());
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /coordinationRequests/{reqId} — Tower requests, Approach confirms/rejects
+    // -------------------------------------------------------------------------
+    match /coordinationRequests/{reqId} {
+      allow get: if isValidId(reqId) && isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+      allow list: if isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+
+      allow create: if isVerifiedUser()
+        && isValidId(reqId)
+        && isValidCoordinationRequest(incoming())
+        && incoming().id == reqId
+        && incoming().requestedByUid == request.auth.uid
+        && isUnitMember()
+        && (userRole() == 'TOWER' || isAdmin());
+
+      allow update: if isVerifiedUser()
+        && isValidId(reqId)
+        && isValidCoordinationRequest(incoming())
+        && existing().status == 'REQUESTED'
+        && incoming().status in ['CONFIRMED', 'REJECTED']
+        && incoming().facility == existing().facility
+        && incoming().stripId == existing().stripId
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'confirmedLevel', 'respondedAtUtc', 'respondedByUid',
+          'respondedByRole', 'note', 'serverTime'
+        ])
+        && isUnitMember()
+        && (userRole() == 'APPROACH' || isAdmin());
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /auditEvents/{eventId} — Strictly append-only immutable log
+    // -------------------------------------------------------------------------
+    match /auditEvents/{eventId} {
+      allow get: if isValidId(eventId) && isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+      allow list: if isVerifiedUser() && isUnitMember() && existing().facility == 'HAAB';
+
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidAuditEvent(incoming())
+        && incoming().id == eventId
+        && incoming().actorUid == request.auth.uid
+        && (isUnitMember() || isAdmin());
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /config/{docId} — Unit configuration (haab_main)
+    // -------------------------------------------------------------------------
+    match /config/{docId} {
+      allow get: if isValidId(docId) && docId == 'haab_main' && isVerifiedUser() && isUnitMember();
+      allow list: if false;
+      allow create, update: if isVerifiedUser()
+        && isValidId(docId)
+        && docId == 'haab_main'
+        && isValidConfig(incoming())
+        && isAdmin();
+      allow delete: if false;
+    }
+  }
+}

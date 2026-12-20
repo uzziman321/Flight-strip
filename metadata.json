@@ -1,0 +1,6 @@
+{
+  "name": "HAAB Electronic Flight Strip",
+  "description": "Electronic flight progress strip prototype for Addis Ababa Bole International Airport (HAAB) control tower.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

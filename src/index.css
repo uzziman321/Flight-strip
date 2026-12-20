@@ -1,0 +1,241 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: light;
+  /* Physical paper strip surface colours (fixed dark ink in both light & dark themes) */
+  --strip-ink: #111827;
+  --strip-ink-muted: #374151;
+  --strip-rule: rgba(17, 24, 39, 0.34);
+
+  /* Classic paper stocks matching HAAB manual rack photo */
+  --strip-yellow-bg: #f6e97d;
+  --strip-yellow-header: #e9d64e;
+  --holder-yellow: #eab308;
+
+  --strip-green-bg: #c6e69f;
+  --strip-green-header: #aad478;
+  --holder-green: #1f7a3d;
+
+  --strip-red-bg: #f6bfc5;
+  --strip-red-header: #eb9da6;
+  --holder-pink: #c93b7b;
+
+  --strip-blue-bg: #bcdaf6;
+  --strip-blue-header: #91c0ee;
+  --holder-blue: #1d64a8;
+
+  --strip-violet-bg: #dfd3f7;
+  --strip-violet-header: #c9b5f0;
+  --holder-violet: #6d28d9;
+
+  /* Printed FDP / LIDO white paper strip sitting in colored plastic rail holder */
+  --strip-fdp-bg: #fafaf7;
+  --strip-fdp-header: #eeeee8;
+
+  /* Physical rack twin tubular metal rail lines */
+  --rack-bg: #cbd1d8;
+  --rack-rail: rgba(100, 110, 122, 0.55);
+}
+
+.dark {
+  color-scheme: dark;
+  --rack-bg: #1e242e;
+  --rack-rail: rgba(100, 116, 139, 0.45);
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  min-height: 100%;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Physical flight strip appearance helpers (always dark ink on paper stock) */
+.efs-strip-yellow {
+  background-color: var(--strip-yellow-bg);
+  color: var(--strip-ink);
+  border-color: var(--holder-yellow);
+}
+.efs-strip-yellow .efs-strip-hdr {
+  background-color: var(--strip-yellow-header);
+}
+
+.efs-strip-green {
+  background-color: var(--strip-green-bg);
+  color: var(--strip-ink);
+  border-color: var(--holder-green);
+}
+.efs-strip-green .efs-strip-hdr {
+  background-color: var(--strip-green-header);
+}
+
+.efs-strip-red {
+  background-color: var(--strip-red-bg);
+  color: var(--strip-ink);
+  border-color: var(--holder-pink);
+}
+.efs-strip-red .efs-strip-hdr {
+  background-color: var(--strip-red-header);
+}
+
+.efs-strip-blue {
+  background-color: var(--strip-blue-bg);
+  color: var(--strip-ink);
+  border-color: var(--holder-blue);
+}
+.efs-strip-blue .efs-strip-hdr {
+  background-color: var(--strip-blue-header);
+}
+
+.efs-strip-violet {
+  background-color: var(--strip-violet-bg);
+  color: var(--strip-ink);
+  border-color: var(--holder-violet);
+}
+.efs-strip-violet .efs-strip-hdr {
+  background-color: var(--strip-violet-header);
+}
+
+/* Printed FDP/LIDO white strip inside coloured top/bottom holder lips */
+.efs-strip-fdp {
+  background-color: var(--strip-fdp-bg);
+  color: var(--strip-ink);
+}
+.efs-strip-fdp .efs-strip-hdr {
+  background-color: var(--strip-fdp-header);
+}
+
+/* Plastic strip holder top/bottom lip colors matching real HAAB hardware */
+.efs-holder-lip-yellow {
+  border-top-width: 5px;
+  border-bottom-width: 5px;
+  border-top-color: #eab308;
+  border-bottom-color: #ca8a04;
+}
+.efs-holder-lip-green {
+  border-top-width: 5px;
+  border-bottom-width: 5px;
+  border-top-color: #207d3f;
+  border-bottom-color: #165e2e;
+}
+.efs-holder-lip-pink {
+  border-top-width: 5px;
+  border-bottom-width: 5px;
+  border-top-color: #d64587;
+  border-bottom-color: #b12e6a;
+}
+.efs-holder-lip-blue {
+  border-top-width: 5px;
+  border-bottom-width: 5px;
+  border-top-color: #1f6cb5;
+  border-bottom-color: #154f87;
+}
+.efs-holder-lip-violet {
+  border-top-width: 5px;
+  border-bottom-width: 5px;
+  border-top-color: #7c3aed;
+  border-bottom-color: #5b21b6;
+}
+
+.efs-strip-cell {
+  border-color: var(--strip-rule);
+}
+
+.efs-strip-ink-muted {
+  color: var(--strip-ink-muted);
+}
+
+/* Split diagonal cell: request time upper-left, issue time lower-right (and manual slash cells) */
+.efs-diagonal-cell {
+  background-image: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 0.6px),
+    rgba(17, 24, 39, 0.38) 50%,
+    transparent calc(50% + 0.6px)
+  );
+}
+
+/* Upward diagonal slash matching handwritten HAAB rack strip boxes */
+.efs-slash-up {
+  background-image: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.6px),
+    rgba(17, 24, 39, 0.38) 50%,
+    transparent calc(50% + 0.6px)
+  );
+}
+
+/* Subtle metallic rack vertical rail backdrop behind strips */
+.efs-rack-rails {
+  background-color: var(--rack-bg);
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      transparent 8%,
+      var(--rack-rail) 8%,
+      var(--rack-rail) 9.2%,
+      transparent 9.2%,
+      transparent 29%,
+      var(--rack-rail) 29%,
+      var(--rack-rail) 30.2%,
+      transparent 30.2%,
+      transparent 69.8%,
+      var(--rack-rail) 69.8%,
+      var(--rack-rail) 71%,
+      transparent 71%,
+      transparent 90.8%,
+      var(--rack-rail) 90.8%,
+      var(--rack-rail) 92%,
+      transparent 92%,
+      transparent 100%
+    );
+}
+
+/* Bold white horizontal fix/designator divider block (e.g., UTSOR, ALEMU, KONET) */
+.efs-fix-divider {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  color: #0f172a;
+  border-top: 4px solid #eab308;
+  border-bottom: 4px solid #ca8a04;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+}
+
+@keyframes efsFlashAlert {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.95); }
+  50% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.35); }
+}
+
+.efs-flash-alert {
+  animation: efsFlashAlert 1.2s ease-in-out infinite;
+}
+
+/* Focus ring visibility for keyboard operation */
+.efs-focus:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

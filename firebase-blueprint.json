@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated controller profile mapping a Firebase UID to an active ATC position role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "positionRole": { "type": "string", "enum": ["DELIVERY", "GROUND", "TOWER", "APPROACH", "AREA", "EXTERNAL_ACC", "SUPERVISOR"] },
+        "isAdmin": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "displayName", "email", "positionRole", "isAdmin", "updatedAt"]
+    },
+    "Strip": {
+      "title": "Strip",
+      "description": "Electronic flight progress strip for Addis Ababa Bole International Airport (HAAB) and Addis Ababa FIR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility": { "type": "string", "enum": ["HAAB"] },
+        "callsign": { "type": "string", "maxLength": 16, "pattern": "^[A-Z0-9]+$" },
+        "aircraftType": { "type": "string", "maxLength": 8 },
+        "wakeCategory": { "type": "string", "enum": ["L", "M", "H", "J"] },
+        "kind": { "type": "string", "enum": ["D", "A", "L", "O"] },
+        "adep": { "type": "string", "maxLength": 8 },
+        "ades": { "type": "string", "maxLength": 8 },
+        "sidStar": { "type": "string", "maxLength": 16 },
+        "runway": { "type": "string", "maxLength": 8 },
+        "requestedLevel": { "type": "string", "maxLength": 12 },
+        "clearedLevel": { "type": "string", "maxLength": 12 },
+        "rvsm": { "type": "boolean" },
+        "tas": { "type": "string", "maxLength": 12 },
+        "climbOrDescendSpeed": { "type": "string", "maxLength": 12 },
+        "estimatedTime": { "type": "string", "maxLength": 12 },
+        "actualTime": { "type": "string", "maxLength": 12 },
+        "route": { "type": "string", "maxLength": 300 },
+        "squawk": { "type": "string", "maxLength": 4, "pattern": "^$|^[0-7]{4}$" },
+        "side": { "type": "string", "enum": ["W", "E", ""] },
+        "takeoffPosition": { "type": "string", "maxLength": 12 },
+        "state": { "type": "string", "maxLength": 24 },
+        "owner": { "type": "string", "enum": ["DELIVERY", "GROUND", "TOWER", "APPROACH", "AREA", "EXTERNAL_ACC", "CLOSED"] },
+        "coordinationStatus": { "type": "string", "enum": ["NONE", "REQUESTED", "CONFIRMED", "REJECTED"] },
+        "coordinationNote": { "type": "string", "maxLength": 240 },
+        "accCoordinationStatus": { "type": "string", "enum": ["NONE", "REQUESTED", "CONFIRMED", "REJECTED"] },
+        "remarks": { "type": "string", "maxLength": 300 },
+        "personsOnBoard": { "type": "number" },
+        "fuelEndurance": { "type": "string", "maxLength": 10 },
+        "atcRefNumber": { "type": "string", "maxLength": 24 },
+        "stand": { "type": "string", "maxLength": 12 },
+        "taxiRoute": { "type": "string", "maxLength": 120 },
+        "linkedStripId": { "type": "string", "maxLength": 128 },
+        "linkedCallsign": { "type": "string", "maxLength": 16 },
+        "externalFirCode": { "type": "string", "maxLength": 24 },
+        "transferPoint": { "type": "string", "maxLength": 16 },
+        "transferTimeUtc": { "type": "string", "maxLength": 12 },
+        "alternateAerodrome": { "type": "string", "maxLength": 8 },
+        "isTraining": { "type": "boolean" },
+        "degradedVoiceCoord": { "type": "boolean" },
+        "pendingHandoverId": { "type": ["string", "null"], "maxLength": 128 },
+        "pendingToOwner": { "type": ["string", "null"], "maxLength": 24 },
+        "pendingToState": { "type": ["string", "null"], "maxLength": 24 },
+        "pendingHandoverStatus": { "type": ["string", "null"], "maxLength": 24 },
+        "orderIndex": { "type": "number" },
+        "editingByUid": { "type": ["string", "null"], "maxLength": 128 },
+        "editingByName": { "type": ["string", "null"], "maxLength": 80 },
+        "editingField": { "type": ["string", "null"], "maxLength": 32 },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "id",
+        "facility",
+        "callsign",
+        "aircraftType",
+        "wakeCategory",
+        "kind",
+        "adep",
+        "ades",
+        "state",
+        "owner",
+        "version",
+        "createdAt",
+        "updatedAt",
+        "createdBy"
+      ]
+    },
+    "HandoverRecord": {
+      "title": "HandoverRecord",
+      "description": "Two-step handover record (REQUESTED -> PENDING -> ACCEPTED, plus REJECTED, CANCELLED, TIMED_OUT).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility": { "type": "string", "enum": ["HAAB"] },
+        "stripId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callsign": { "type": "string", "maxLength": 16 },
+        "fromState": { "type": "string", "maxLength": 24 },
+        "toState": { "type": "string", "maxLength": 24 },
+        "fromOwner": { "type": "string", "enum": ["DELIVERY", "GROUND", "TOWER", "APPROACH", "AREA", "EXTERNAL_ACC"] },
+        "toOwner": { "type": "string", "enum": ["DELIVERY", "GROUND", "TOWER", "APPROACH", "AREA", "EXTERNAL_ACC", "CLOSED"] },
+        "status": { "type": "string", "enum": ["REQUESTED", "PENDING", "ACCEPTED", "REJECTED", "CANCELLED", "TIMED_OUT"] },
+        "handoverType": { "type": "string", "enum": ["NONE", "SAME_UNIT", "APPROACH_AREA", "EXTERNAL_ACC"] },
+        "requiredMessage": { "type": ["string", "null"], "maxLength": 8 },
+        "coordMessageId": { "type": ["string", "null"], "maxLength": 128 },
+        "transferPoint": { "type": ["string", "null"], "maxLength": 16 },
+        "transferTimeUtc": { "type": ["string", "null"], "maxLength": 12 },
+        "requestedAtUtc": { "type": "string", "maxLength": 40 },
+        "expiresAtUtc": { "type": "string", "maxLength": 40 },
+        "timeoutSeconds": { "type": "number" },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByRole": { "type": "string", "maxLength": 24 },
+        "respondedAtUtc": { "type": "string", "maxLength": 40 },
+        "respondedByUid": { "type": "string", "maxLength": 128 },
+        "respondedByRole": { "type": "string", "maxLength": 24 },
+        "reason": { "type": "string", "maxLength": 240 },
+        "escalatedToSupervisor": { "type": "boolean" },
+        "isSimulatedTraining": { "type": "boolean" },
+        "manualVoiceFallback": { "type": "boolean" }
+      },
+      "required": ["id", "facility", "stripId", "callsign", "fromState", "toState", "fromOwner", "toOwner", "status", "requestedByUid"]
+    },
+    "CoordinationMessage": {
+      "title": "CoordinationMessage",
+      "description": "ICAO Doc 4444 Chapter 11 coordination message event (EST/CPL/ACP/LAM/CDN/CNL).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility": { "type": "string", "enum": ["HAAB"] },
+        "stripId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callsign": { "type": "string", "maxLength": 16 },
+        "type": { "type": "string", "enum": ["EST", "CPL", "ACP", "LAM", "CDN", "CNL"] },
+        "fromUnit": { "type": "string", "enum": ["DELIVERY", "GROUND", "TOWER", "APPROACH", "AREA", "EXTERNAL_ACC"] },
+        "toUnit": { "type": "string", "enum": ["DELIVERY", "GROUND", "TOWER", "APPROACH", "AREA", "EXTERNAL_ACC", "CLOSED"] },
+        "status": { "type": "string", "enum": ["SENT", "ACCEPTED", "REJECTED", "CANCELLED", "TIMED_OUT"] },
+        "isSimulatedTraining": { "type": "boolean" },
+        "manualVoiceFallback": { "type": "boolean" },
+        "leadTimeLateWarning": { "type": "boolean" },
+        "createdAtUtc": { "type": "string", "maxLength": 40 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 240 }
+      },
+      "required": ["id", "facility", "stripId", "callsign", "type", "fromUnit", "toUnit", "status", "createdByUid"]
+    },
+    "CoordinationRequest": {
+      "title": "CoordinationRequest",
+      "description": "Level coordination request from Tower to Approach (extensible to Approach-to-ACC).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility": { "type": "string", "enum": ["HAAB"] },
+        "stripId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callsign": { "type": "string", "maxLength": 16 },
+        "requestedLevel": { "type": "string", "maxLength": 12 },
+        "confirmedLevel": { "type": "string", "maxLength": 12 },
+        "route": { "type": "string", "maxLength": 300 },
+        "runway": { "type": "string", "maxLength": 8 },
+        "requestedAtUtc": { "type": "string", "maxLength": 40 },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByRole": { "type": "string", "enum": ["DELIVERY", "GROUND", "TOWER", "APPROACH", "AREA", "EXTERNAL_ACC"] },
+        "status": { "type": "string", "enum": ["REQUESTED", "CONFIRMED", "REJECTED"] },
+        "scope": { "type": "string", "enum": ["TOWER_APPROACH", "APPROACH_ACC"] },
+        "note": { "type": "string", "maxLength": 240 }
+      },
+      "required": ["id", "facility", "stripId", "callsign", "requestedLevel", "status", "scope", "requestedByUid"]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Immutable append-only operational audit log record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facility": { "type": "string", "enum": ["HAAB"] },
+        "timestampUtc": { "type": "string", "maxLength": 40 },
+        "stripId": { "type": "string", "maxLength": 128 },
+        "callsign": { "type": "string", "maxLength": 16 },
+        "action": { "type": "string", "maxLength": 32 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "actorRole": { "type": "string", "enum": ["DELIVERY", "GROUND", "TOWER", "APPROACH", "AREA", "EXTERNAL_ACC", "SUPERVISOR"] },
+        "fromState": { "type": "string", "maxLength": 32 },
+        "toState": { "type": "string", "maxLength": 32 },
+        "detail": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["id", "facility", "timestampUtc", "action", "actorUid", "actorRole", "detail"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Configurable unit rules, frequencies, SSR allotments, neighbouring FIRs, and handover timeouts.",
+      "type": "object",
+      "properties": {
+        "facility": { "type": "string", "enum": ["HAAB"] },
+        "colourScheme": { "type": "string", "enum": ["unit_deck", "briefing"] },
+        "displayTimezone": { "type": "string", "enum": ["UTC", "EAT"] },
+        "rackWarningThreshold": { "type": "number" },
+        "currentQnh": { "type": "string", "maxLength": 8 },
+        "updatedAt": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["facility", "colourScheme", "displayTimezone", "rackWarningThreshold", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated controller role profile. PII isolated strictly to owner and admin."
+    },
+    "/strips/{stripId}": {
+      "schema": { "$ref": "#/entities/Strip" },
+      "description": "All active and closed flight progress strips for HAAB & Addis Ababa FIR. Never deleted."
+    },
+    "/handovers/{handoverId}": {
+      "schema": { "$ref": "#/entities/HandoverRecord" },
+      "description": "Two-step handover records with timeout escalation to Supervisor."
+    },
+    "/coordMessages/{msgId}": {
+      "schema": { "$ref": "#/entities/CoordinationMessage" },
+      "description": "ICAO Doc 4444 Chapter 11 coordination messages (EST/CPL/ACP/LAM/CDN/CNL)."
+    },
+    "/coordinationRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/CoordinationRequest" },
+      "description": "Level coordination board requests between Tower and Approach."
+    },
+    "/auditEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Append-only immutable audit log. Updates and deletes forbidden."
+    },
+    "/config/{docId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "HAAB unit configuration document (haab_main)."
+    }
+  }
+}
