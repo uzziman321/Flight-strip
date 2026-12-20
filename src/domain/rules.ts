@@ -257,7 +257,7 @@ export function canTransitionStrip(
   ) {
     return {
       allowed: false,
-      reason: `Overflight ${strip.callsign} must never be controlled by ${POSITION_LABELS[actorRole]}. Only AREA / EXTERNAL_ACC handle overflights.`,
+      reason: `Overflight ${strip.callsign} must never be controlled by ${POSITION_LABELS[actorRole]}. Only AREA handles overflights.`,
     };
   }
 
@@ -364,7 +364,7 @@ export function canTransitionStrip(
       if (actorRole !== PositionRole.TOWER) {
         return {
           allowed: false,
-          reason: `ICAO Doc 4444: only Tower may issue CLEARED_TO_LAND for ${strip.callsign}. Approach must hand over on final first.`,
+          reason: `Only Tower may issue CLEARED_TO_LAND for ${strip.callsign}. Approach must hand over on final first.`,
         };
       }
       if (config.rules.requireRunwayForClearedToLand) {
@@ -530,17 +530,9 @@ export function getStripAppearance(strip: Strip, config: SystemConfig): StripApp
     };
   }
   if (strip.kind === StripKind.OVERFLIGHT) {
-    const cs = strip.callsign.toUpperCase();
-    if (cs.startsWith('UAE') || cs.startsWith('QTR')) {
-      return {
-        cssClass: 'efs-strip-white',
-        colorName: 'White',
-        textTag: strip.side ? `OVF · ${strip.side}` : 'OVF',
-      };
-    }
     return {
-      cssClass: 'efs-strip-violet',
-      colorName: 'Violet',
+      cssClass: 'efs-strip-white',
+      colorName: 'White',
       textTag: strip.side ? `OVF · ${strip.side}` : 'OVF',
     };
   }
@@ -815,3 +807,38 @@ export function validateStripForFirestore(strip: Strip, expectedCreatedBy?: stri
   }
   return issues;
 }
+
+/**
+ * Strips competing for Addis Ababa's single active runway (arrivals, departures, and local circuits).
+ */
+export function isRunwayQueueStrip(strip: Strip): boolean {
+  if (strip.owner === 'CLOSED') return false;
+  if (strip.kind === StripKind.ARRIVAL) {
+    return (
+      strip.state === ArrivalState.APPROACH_CLEARED ||
+      strip.state === ArrivalState.HANDOVER_TO_TOWER ||
+      strip.state === ArrivalState.CLEARED_TO_LAND
+    );
+  }
+  if (strip.kind === StripKind.DEPARTURE) {
+    return strip.state === DepartureState.HOLDING || strip.state === DepartureState.LINE_UP;
+  }
+  if (strip.kind === StripKind.LOCAL) {
+    return strip.state === LocalState.PLANNED || strip.state === LocalState.AIRBORNE;
+  }
+  return false;
+}
+
+/**
+ * Shared strip comparator: manual orderIndex first, then estimated time, then callsign.
+ */
+export function compareStripOrder(a: Strip, b: Strip): number {
+  const oa = a.orderIndex ?? 9999;
+  const ob = b.orderIndex ?? 9999;
+  if (oa !== ob) return oa - ob;
+  const ta = a.estimatedTime || '9999';
+  const tb = b.estimatedTime || '9999';
+  if (ta !== tb) return ta.localeCompare(tb);
+  return a.callsign.localeCompare(b.callsign);
+}
+

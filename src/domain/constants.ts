@@ -46,7 +46,7 @@ export const DEPARTURE_FLOW: StateStepDefinition[] = [
   { state: DepartureState.TAXI, label: 'Taxi', shortLabel: 'TXI', owner: PositionRole.GROUND, bay: 'ACTIVE' },
   { state: DepartureState.HOLDING, label: 'Holding', shortLabel: 'HLD', owner: PositionRole.TOWER, bay: 'HOLDING' },
   { state: DepartureState.LINE_UP, label: 'Line-up', shortLabel: 'LUP', owner: PositionRole.TOWER, bay: 'ACTIVE' },
-  { state: DepartureState.AIRBORNE, label: 'Takeoff / Airborne', shortLabel: 'DEP', owner: PositionRole.APPROACH, bay: 'ACTIVE' },
+  { state: DepartureState.AIRBORNE, label: 'Airborne', shortLabel: 'DEP', owner: PositionRole.APPROACH, bay: 'ACTIVE' },
   { state: DepartureState.DEPARTURE_CLIMB, label: 'Departure Climb', shortLabel: 'CLB', owner: PositionRole.APPROACH, bay: 'ACTIVE' },
   { state: DepartureState.TO_ACC, label: 'To ACC (Pending)', shortLabel: 'ACC', owner: PositionRole.AREA, bay: 'OUTBOUND' },
   { state: DepartureState.EN_ROUTE, label: 'En-Route (AREA)', shortLabel: 'ENR', owner: PositionRole.AREA, bay: 'ACTIVE' },
@@ -144,7 +144,6 @@ export const ALL_POSITIONS: PositionRole[] = [
   PositionRole.TOWER,
   PositionRole.APPROACH,
   PositionRole.AREA,
-  PositionRole.EXTERNAL_ACC,
   PositionRole.SUPERVISOR,
 ];
 
@@ -248,8 +247,8 @@ export const DEFAULT_CONFIG: SystemConfig = {
     delivery: '123.7',
     ground: '121.9',
     tower: '118.1',
-    approach: '97 (TBD)',
-    area: 'TBD (local agreement)',
+    approach: '97',
+    area: '',
     externalAcc: 'TBD (LoA)',
   },
   activeRunways: ['07L', '25R'],

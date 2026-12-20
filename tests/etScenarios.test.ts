@@ -367,9 +367,9 @@ describe('Ethiopian Airlines IT-Handover QA Scenario Suite (ETH9101–ETH9147)',
     expect(turn.strip!.stand).toBe('C04');
     expect(turn.strip!.linkedCallsign).toBe('ETH9113');
 
-    // QA-15: ETH9114 Overflight violet strip isolated to AREA / EXTERNAL_ACC
+    // QA-15: ETH9114 Overflight white strip isolated to AREA / EXTERNAL_ACC
     const et9114 = repo.getStripsSnapshot().find((s) => s.callsign === 'ETH9114')!;
-    expect(getStripAppearance(et9114, DEFAULT_CONFIG).cssClass).toBe('efs-strip-violet');
+    expect(getStripAppearance(et9114, DEFAULT_CONFIG).cssClass).toBe('efs-strip-white');
     expect(getValidDropTargets(et9114, PositionRole.APPROACH, qa, DEFAULT_CONFIG)).toHaveLength(0);
     expect(getValidDropTargets(et9114, PositionRole.TOWER, qa, DEFAULT_CONFIG)).toHaveLength(0);
     expect(getValidDropTargets(et9114, PositionRole.GROUND, qa, DEFAULT_CONFIG)).toHaveLength(0);
@@ -761,8 +761,8 @@ describe('Ethiopian Airlines IT-Handover QA Scenario Suite (ETH9101–ETH9147)',
       expect(getValidDropTargets(s, PositionRole.APPROACH, intl, DEFAULT_CONFIG)).toHaveLength(0);
     }
 
-    // Existing ET overflights stay violet
+    // All overflights (including ET) render in white
     const etOvf = etAll.find((s) => s.callsign === 'ETH9114')!;
-    expect(getStripAppearance(etOvf, DEFAULT_CONFIG).cssClass).toBe('efs-strip-violet');
+    expect(getStripAppearance(etOvf, DEFAULT_CONFIG).cssClass).toBe('efs-strip-white');
   });
 });

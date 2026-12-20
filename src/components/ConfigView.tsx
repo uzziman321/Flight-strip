@@ -22,7 +22,6 @@ export const ConfigView: React.FC<ConfigViewProps> = ({
   onApplyLocalPreferences,
 }) => {
   const [draft, setDraft] = useState<SystemConfig>(config);
-  const [thresholdText, setThresholdText] = useState(String(config.rackWarningThreshold));
   const [activeRwyText, setActiveRwyText] = useState(config.activeRunways.join(', '));
   const [closedRwyText, setClosedRwyText] = useState(config.closedRunways.join(', '));
   const [westSids, setWestSids] = useState(config.westEastRules.westSids.join(', '));
@@ -36,7 +35,6 @@ export const ConfigView: React.FC<ConfigViewProps> = ({
 
   useEffect(() => {
     setDraft(config);
-    setThresholdText(String(config.rackWarningThreshold));
     setActiveRwyText(config.activeRunways.join(', '));
     setClosedRwyText(config.closedRunways.join(', '));
     setWestSids(config.westEastRules.westSids.join(', '));
@@ -104,12 +102,10 @@ export const ConfigView: React.FC<ConfigViewProps> = ({
       }
     }
 
-    const parsedThreshold = Math.max(1, Math.min(50, parseInt(thresholdText, 10) || 12));
     setSaving(true);
     try {
       await onSaveGlobalConfig({
         ...draft,
-        rackWarningThreshold: parsedThreshold,
         activeRunways: splitList(activeRwyText),
         closedRunways: splitList(closedRwyText),
         westEastRules: {
@@ -218,7 +214,7 @@ export const ConfigView: React.FC<ConfigViewProps> = ({
 
         {/* Frequencies */}
         <div className="space-y-2">
-          <h3 className="text-xs font-bold">Unit Frequencies (MHz / local agreement required for Approach, Area & External)</h3>
+          <h3 className="text-xs font-bold">Unit Frequencies (MHz / local agreement required for Approach & Area)</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {(
               [
@@ -227,7 +223,6 @@ export const ConfigView: React.FC<ConfigViewProps> = ({
                 ['tower', 'Tower Freq'],
                 ['approach', 'Approach Freq (local agreement required)'],
                 ['area', 'Area / Addis ACC Freq (local agreement required)'],
-                ['externalAcc', 'External ACC Coord Label'],
               ] as const
             ).map(([key, label]) => (
               <label key={key} className="space-y-1">
@@ -253,18 +248,6 @@ export const ConfigView: React.FC<ConfigViewProps> = ({
               disabled={!isAdmin}
               value={draft.currentQnh}
               onChange={(e) => setDraft({ ...draft, currentQnh: e.target.value })}
-              className="w-full px-3 py-2 min-h-[40px] font-mono tabular-nums text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md disabled:opacity-60 efs-focus"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-xs font-semibold">Rack Overload Warning Limit</span>
-            <input
-              type="number"
-              min={1}
-              max={50}
-              disabled={!isAdmin}
-              value={thresholdText}
-              onChange={(e) => setThresholdText(e.target.value)}
               className="w-full px-3 py-2 min-h-[40px] font-mono tabular-nums text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md disabled:opacity-60 efs-focus"
             />
           </label>
@@ -330,23 +313,6 @@ export const ConfigView: React.FC<ConfigViewProps> = ({
                   setDraft({
                     ...draft,
                     handoverConfig: { ...draft.handoverConfig, approachAreaTimeoutSec: Number(e.target.value) },
-                  })
-                }
-                className="w-full px-3 py-2 min-h-[38px] font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md disabled:opacity-60 efs-focus"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold">External ACC Timeout (s)</span>
-              <input
-                type="number"
-                min={30}
-                max={3600}
-                disabled={!isAdmin}
-                value={draft.handoverConfig.externalAccTimeoutSec}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    handoverConfig: { ...draft.handoverConfig, externalAccTimeoutSec: Number(e.target.value) },
                   })
                 }
                 className="w-full px-3 py-2 min-h-[38px] font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md disabled:opacity-60 efs-focus"

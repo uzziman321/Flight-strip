@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -36,6 +35,7 @@ interface FlightStripCardProps {
   nowMs: number;
   layoutMode: StripLayoutMode;
   dropTargets?: DropTargetOption[];
+  sequenceNumber?: number;
   isDraggingOverlay?: boolean;
   onSelect: (strip: Strip) => void;
   onAdvance: (strip: Strip) => void;
@@ -144,7 +144,7 @@ function extractWaypoints(
 function getHolderLipClass(strip: Strip, appearanceCss: string): string {
   if (strip.kind === StripKind.LOCAL) return 'efs-holder-lip-pink';
   if (appearanceCss === 'efs-strip-white') return 'efs-holder-lip-white';
-  if (strip.kind === StripKind.OVERFLIGHT) return 'efs-holder-lip-violet';
+  if (strip.kind === StripKind.OVERFLIGHT) return 'efs-holder-lip-white';
   if (appearanceCss === 'efs-strip-green') return 'efs-holder-lip-green';
   if (appearanceCss === 'efs-strip-yellow') return 'efs-holder-lip-yellow';
   if (appearanceCss === 'efs-strip-blue') return 'efs-holder-lip-blue';
@@ -160,6 +160,7 @@ export const FlightStripCard: React.FC<FlightStripCardProps> = ({
   nowMs,
   layoutMode,
   dropTargets = [],
+  sequenceNumber,
   isDraggingOverlay = false,
   onSelect,
   onAdvance,
@@ -197,7 +198,6 @@ export const FlightStripCard: React.FC<FlightStripCardProps> = ({
     ? { transform: CSS.Translate.toString(transform), zIndex: 40 }
     : undefined;
 
-  const hasUnknownAirport = Boolean(strip.adepUnknown || strip.adesUnknown);
   const tz = config.displayTimezone;
   const stateLabel = getStateLabel(strip.kind, strip.state);
   const isPrintedFdp =
@@ -364,6 +364,14 @@ export const FlightStripCard: React.FC<FlightStripCardProps> = ({
               <GripVertical className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </button>
           )}
+          {sequenceNumber !== undefined && (
+            <span
+              className="font-mono text-[10px] font-bold bg-slate-900 text-white px-1.5 py-0.5 rounded-[2px] tabular-nums"
+              title={`Runway sequence #${sequenceNumber}`}
+            >
+              #{sequenceNumber}
+            </span>
+          )}
           <span className="font-mono tracking-tight">{appearance.textTag}</span>
           <span aria-hidden="true" className="opacity-45">·</span>
           <span className="truncate">{stateLabel}</span>
@@ -394,12 +402,6 @@ export const FlightStripCard: React.FC<FlightStripCardProps> = ({
               <span aria-hidden="true" className="opacity-45">·</span>
               <span className="font-mono text-[10px] font-bold">{coordTag}</span>
             </>
-          )}
-          {hasUnknownAirport && (
-            <span className="inline-flex items-center gap-1 bg-amber-900 text-amber-50 px-1.5 py-0.5 rounded-[2px] text-[10px] font-mono">
-              <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-              REV
-            </span>
           )}
         </div>
 
@@ -488,7 +490,7 @@ export const FlightStripCard: React.FC<FlightStripCardProps> = ({
               className="inline-flex items-center gap-1 px-2 py-0.5 min-h-[24px] text-[10px] font-semibold bg-slate-900 text-white rounded-[2px] hover:bg-slate-800 efs-focus whitespace-nowrap"
               title={`Advance to ${nextStep.label}`}
             >
-              <span>{nextStep.shortLabel}</span>
+              <span>{nextStep.label}</span>
               <ArrowRight className="w-3 h-3" aria-hidden="true" />
             </button>
           )}

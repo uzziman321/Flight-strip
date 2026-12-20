@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Layers, Plus, X } from 'lucide-react';
 import {
   buildCustomFlightCard,
@@ -129,7 +129,6 @@ export const CreateFlightCardModal: React.FC<CreateFlightCardModalProps> = ({
   activeRole,
   isAdmin = false,
   existingStrips,
-  layoutMode,
   nowMs,
   onClose,
   onCreateCards,
@@ -142,13 +141,8 @@ export const CreateFlightCardModal: React.FC<CreateFlightCardModalProps> = ({
   );
   const [stand, setStand] = useState(FICTITIOUS_ET_SCENARIO_SUITE[0].stand ?? '');
   const [externalFirCode, setExternalFirCode] = useState(FICTITIOUS_ET_SCENARIO_SUITE[0].externalFirCode ?? '');
-  const [previewLayout, setPreviewLayout] = useState<StripLayoutMode>(layoutMode);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) setPreviewLayout(layoutMode);
-  }, [open, layoutMode]);
 
   const activePresetList = useMemo(() => {
     if (presetDeck === 'starter') return FICTITIOUS_ET_PRESETS;
@@ -585,35 +579,9 @@ export const CreateFlightCardModal: React.FC<CreateFlightCardModalProps> = ({
 
           {/* Live Physical Flight Strip Card Preview */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Live Flight Card Preview
-              </span>
-              <div className="flex items-center gap-1 p-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setPreviewLayout('photo_rack')}
-                  className={`px-2 py-1 rounded font-semibold efs-focus ${
-                    previewLayout === 'photo_rack'
-                      ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  Real Rack
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewLayout('box_letters')}
-                  className={`px-2 py-1 rounded font-semibold efs-focus ${
-                    previewLayout === 'box_letters'
-                      ? 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  Boxes A–O / A–N
-                </button>
-              </div>
-            </div>
+            <span className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Live Flight Card Preview
+            </span>
             <div className="p-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950 pointer-events-none">
               <FlightStripCard
                 strip={previewStrip}
@@ -621,7 +589,7 @@ export const CreateFlightCardModal: React.FC<CreateFlightCardModalProps> = ({
                 activeRole={activeRole}
                 isSelected={false}
                 nowMs={nowMs}
-                layoutMode={previewLayout}
+                layoutMode="photo_rack"
                 onSelect={() => {}}
                 onAdvance={() => {}}
               />
@@ -654,7 +622,7 @@ export const CreateFlightCardModal: React.FC<CreateFlightCardModalProps> = ({
               >
                 <option value={StripKind.DEPARTURE}>Departure (Yellow)</option>
                 <option value={StripKind.ARRIVAL}>Arrival (Green)</option>
-                <option value={StripKind.OVERFLIGHT}>Overflight (Violet · White for UAE/QTR)</option>
+                <option value={StripKind.OVERFLIGHT}>Overflight (White)</option>
                 <option value={StripKind.LOCAL}>Local Training (Red)</option>
               </select>
             </label>
@@ -899,7 +867,7 @@ export const CreateFlightCardModal: React.FC<CreateFlightCardModalProps> = ({
             </label>
 
             <label className="space-y-1 sm:col-span-2">
-              <span className="font-semibold">Neighbouring FIR (External ACC)</span>
+              <span className="font-semibold">Neighbouring FIR</span>
               <select
                 value={externalFirCode}
                 onChange={(e) => setExternalFirCode(e.target.value)}

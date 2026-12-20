@@ -88,7 +88,7 @@ export const HandoverConfirmModal: React.FC<HandoverConfirmModalProps> = ({
               <strong className="font-mono">{nextOwnerLabel}</strong>
             </div>
             <div>
-              <span className="text-slate-500 dark:text-slate-400 block">Doc 4444 Message</span>
+              <span className="text-slate-500 dark:text-slate-400 block">Coordination Message</span>
               <strong className="font-mono">
                 {rule.requiredMessage
                   ? strip.isTraining

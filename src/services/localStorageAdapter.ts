@@ -7,6 +7,7 @@ import {
   HandoverRecord,
   PositionRole,
   Strip,
+  StripKind,
   SystemConfig,
   UserProfile,
 } from '../domain/types';
@@ -93,6 +94,46 @@ export class LocalStorageStripRepository extends MemoryStripRepository {
         localStorage.setItem(schemeMigrationKey, '1');
         if (this.config.colourScheme === 'unit_deck') {
           this.config = { ...this.config, colourScheme: 'briefing' };
+          this.persist();
+        }
+      }
+      const ovfMigrationKey = 'haab_efs_keep_two_ovf_v1';
+      if (localStorage.getItem(ovfMigrationKey) !== '1') {
+        localStorage.setItem(ovfMigrationKey, '1');
+        const removedIds = new Set<string>();
+        for (const [id, strip] of this.strips.entries()) {
+          if (strip.kind === StripKind.OVERFLIGHT && strip.callsign !== 'UAE721' && strip.callsign !== 'QTR1341') {
+            removedIds.add(id);
+            this.strips.delete(id);
+          }
+        }
+        if (removedIds.size > 0) {
+          for (const [id, ho] of this.handovers.entries()) {
+            if (removedIds.has(ho.stripId)) this.handovers.delete(id);
+          }
+          for (const [id, req] of this.coordination.entries()) {
+            if (removedIds.has(req.stripId)) this.coordination.delete(id);
+          }
+          for (const [id, msg] of this.coordMessages.entries()) {
+            if (removedIds.has(msg.stripId)) this.coordMessages.delete(id);
+          }
+          this.persist();
+        }
+      }
+      const freqMigrationKey = 'haab_efs_clean_tbd_freqs_v1';
+      if (localStorage.getItem(freqMigrationKey) !== '1') {
+        localStorage.setItem(freqMigrationKey, '1');
+        const nextApproach = this.config.frequencies.approach === '97 (TBD)'
+          ? '97'
+          : this.config.frequencies.approach;
+        const nextArea = this.config.frequencies.area === 'TBD (local agreement)'
+          ? ''
+          : this.config.frequencies.area;
+        if (nextApproach !== this.config.frequencies.approach || nextArea !== this.config.frequencies.area) {
+          this.config = {
+            ...this.config,
+            frequencies: { ...this.config.frequencies, approach: nextApproach, area: nextArea },
+          };
           this.persist();
         }
       }

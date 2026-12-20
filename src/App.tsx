@@ -21,7 +21,14 @@ import {
   buildAllFictitiousEtScenarioFlights,
   buildIntlWhiteOverflights,
 } from './domain/fictitiousEtFlights';
-import { canTransitionStrip, formatClockFromIso, getBayForStrip, getNextStep } from './domain/rules';
+import {
+  canTransitionStrip,
+  compareStripOrder,
+  formatClockFromIso,
+  getBayForStrip,
+  getNextStep,
+  isRunwayQueueStrip,
+} from './domain/rules';
 import { getTransitionRule, TransitionRule } from './domain/transitions';
 import {
   ActorContext,
@@ -98,22 +105,8 @@ function EfsWorkspace() {
       return false;
     }
   });
-  const [stripLayout, setStripLayout] = useState<StripLayoutMode>(() => {
-    try {
-      return localStorage.getItem('haab_efs_layout') === 'box_letters' ? 'box_letters' : 'photo_rack';
-    } catch {
-      return 'photo_rack';
-    }
-  });
-
-  const handleChangeLayoutMode = useCallback((mode: StripLayoutMode) => {
-    setStripLayout(mode);
-    try {
-      localStorage.setItem('haab_efs_layout', mode);
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
+  const stripLayout: StripLayoutMode = 'photo_rack';
+  const handleChangeLayoutMode = useCallback(() => {}, []);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -191,10 +184,11 @@ function EfsWorkspace() {
     return unsub;
   }, [authReady, profileUid, showBanner]);
 
-  // One-time addition of Emirates (UAE721) and Qatar Airways (QTR1341) white overflights
+  // One-time auto-seed of all test flights (46 ET flights + Emirates UAE721 & Qatar QTR1341 overflights)
+  // so anyone opening the published app sees them immediately without importing from Settings.
   useEffect(() => {
     if (!authReady || !profileUid) return;
-    const flagKey = 'haab_efs_intl_white_ovf_v1';
+    const flagKey = 'haab_efs_auto_seed_flights_v2';
     try {
       if (localStorage.getItem(flagKey) === '1') return;
       localStorage.setItem(flagKey, '1');
@@ -204,18 +198,31 @@ function EfsWorkspace() {
     const snapshot = repo.getStripsSnapshot();
     const openCallsigns = new Set(snapshot.filter((s) => s.owner !== 'CLOSED').map((s) => s.callsign));
     const openSquawks = new Set(snapshot.filter((s) => s.owner !== 'CLOSED' && s.squawk).map((s) => s.squawk));
-    const cards = buildIntlWhiteOverflights(DEFAULT_CONFIG, profileUid)
+    const seeded = [
+      ...buildAllFictitiousEtScenarioFlights(DEFAULT_CONFIG, profileUid),
+      ...buildIntlWhiteOverflights(DEFAULT_CONFIG, profileUid),
+    ]
       .filter((c) => !openCallsigns.has(c.callsign))
-      .map((c) => ({
-        ...c,
-        squawk: c.squawk && !openSquawks.has(c.squawk) ? c.squawk : '',
-      }));
-    if (cards.length > 0) {
-      void repo.createStrips(cards, LOCAL_ACTOR, 'INTL_WHITE_OVERFLIGHTS');
+      .map((c) => {
+        const keepSquawk =
+          Boolean(c.squawk) &&
+          (c.squawk === '7500' ||
+            c.squawk === '7600' ||
+            c.squawk === '7700' ||
+            !openSquawks.has(c.squawk));
+        if (keepSquawk && c.squawk) openSquawks.add(c.squawk);
+        return {
+          ...c,
+          squawk: keepSquawk ? c.squawk : '',
+        };
+      });
+    if (seeded.length > 0) {
+      void repo.createStrips(seeded, LOCAL_ACTOR, 'AUTO_SEED_DEMO_FLIGHTS');
     }
   }, [authReady, profileUid]);
 
-  const activeRole = userProfile?.positionRole ?? PositionRole.DELIVERY;
+  const rawRole = userProfile?.positionRole ?? PositionRole.DELIVERY;
+  const activeRole = rawRole === PositionRole.EXTERNAL_ACC ? PositionRole.AREA : rawRole;
   const isAdmin = Boolean(userProfile?.isAdmin);
   const isOffline = connection.status === 'offline';
 
@@ -248,16 +255,17 @@ function EfsWorkspace() {
   }, [strips]);
 
   const pendingCoordCount = useMemo(() => {
-    const reqCount = coordination.filter((r) => r.status === 'REQUESTED').length;
+    const reqCount = coordination.filter(
+      (r) => r.status === 'REQUESTED' && r.scope !== 'APPROACH_ACC',
+    ).length;
     const hoCount = handovers.filter(
       (h) =>
         h.status === HandoverState.PENDING ||
         h.status === HandoverState.REQUESTED ||
         h.status === HandoverState.TIMED_OUT,
     ).length;
-    const msgCount = coordMessages.filter((m) => m.status === 'SENT').length;
-    return reqCount + hoCount + msgCount;
-  }, [coordination, handovers, coordMessages]);
+    return reqCount + hoCount;
+  }, [coordination, handovers]);
 
   const selectedStrip = useMemo(
     () => (selectedStripId ? strips.find((s) => s.id === selectedStripId) ?? null : null),
@@ -269,7 +277,8 @@ function EfsWorkspace() {
     try {
       const updated = await repo.updateUserPosition(currentActor, role);
       setUserProfile(updated);
-      showBanner('success', `Active position switched to ${POSITION_LABELS[role]} (${getPositionFrequency(role, effectiveConfig)}).`);
+      const freq = getPositionFrequency(role, effectiveConfig);
+      showBanner('success', `Active position switched to ${POSITION_LABELS[role]}${freq ? ` (${freq})` : ''}.`);
     } catch (err) {
       showBanner('error', err instanceof Error ? err.message : 'Unable to switch position.');
     }
@@ -308,7 +317,7 @@ function EfsWorkspace() {
       if (res.pendingAcceptance && res.handover) {
         const dest =
           res.handover.toOwner === 'CLOSED'
-            ? 'External ACC (awaiting ACP)'
+            ? 'Closed'
             : POSITION_LABELS[res.handover.toOwner];
         const warnText = res.warnings?.length ? ` ${res.warnings.join(' ')}` : '';
         showBanner(
@@ -430,23 +439,65 @@ function EfsWorkspace() {
       if (!currentActor) return;
       const target = strips.find((s) => s.id === stripId);
       if (!target) return;
+      const inRunwayQueue = isRunwayQueueStrip(target);
       const bay = getBayForStrip(target);
       const peers = strips
-        .filter((s) => s.owner !== 'CLOSED' && getBayForStrip(s) === bay)
-        .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0) || a.callsign.localeCompare(b.callsign));
+        .filter((s) =>
+          inRunwayQueue
+            ? isRunwayQueueStrip(s)
+            : s.owner !== 'CLOSED' && getBayForStrip(s) === bay,
+        )
+        .sort(compareStripOrder);
       const idx = peers.findIndex((s) => s.id === stripId);
       const nextIdx = idx + delta;
       if (idx < 0 || nextIdx < 0 || nextIdx >= peers.length) return;
-      const peer = peers[nextIdx];
-      const newOrder =
-        delta < 0 ? (peer.orderIndex ?? nextIdx) - 1 : (peer.orderIndex ?? nextIdx) + 1;
-      const res = await repo.reorderStripInBay({
-        stripId,
-        orderIndex: newOrder,
-        actor: currentActor,
-      });
-      if (!res.ok) {
-        showBanner('error', res.error || 'Could not reorder strip.');
+
+      // Reassign clean spaced integers around the target slot so every click shifts order by 1.
+      const reordered = [...peers];
+      const [moved] = reordered.splice(idx, 1);
+      reordered.splice(nextIdx, 0, moved);
+
+      const updates: Array<{ stripId: string; orderIndex: number }> = [];
+      const prevOrder = nextIdx > 0 ? reordered[nextIdx - 1].orderIndex : undefined;
+      const nextOrder =
+        nextIdx < reordered.length - 1 ? reordered[nextIdx + 1].orderIndex : undefined;
+
+      if (
+        (prevOrder === undefined || nextOrder === undefined || nextOrder - prevOrder >= 2) &&
+        (prevOrder !== undefined || nextOrder !== undefined)
+      ) {
+        const computed =
+          prevOrder !== undefined && nextOrder !== undefined
+            ? Math.floor((prevOrder + nextOrder) / 2)
+            : prevOrder !== undefined
+              ? prevOrder + 10
+              : (nextOrder as number) - 10;
+        updates.push({ stripId, orderIndex: computed });
+      } else {
+        reordered.forEach((s, i) => {
+          const desired = (i + 1) * 10;
+          if (s.owner === currentActor.positionRole && s.orderIndex !== desired) {
+            updates.push({ stripId: s.id, orderIndex: desired });
+          }
+        });
+        if (!updates.some((u) => u.stripId === stripId)) {
+          const neighbor = peers[nextIdx];
+          const fallback =
+            delta < 0 ? (neighbor.orderIndex ?? nextIdx * 10) - 1 : (neighbor.orderIndex ?? nextIdx * 10) + 1;
+          updates.push({ stripId, orderIndex: fallback });
+        }
+      }
+
+      for (const u of updates) {
+        const res = await repo.reorderStripInBay({
+          stripId: u.stripId,
+          orderIndex: u.orderIndex,
+          actor: currentActor,
+        });
+        if (!res.ok) {
+          showBanner('error', res.error || 'Could not reorder strip.');
+          return;
+        }
       }
     },
     [currentActor, strips, showBanner],
@@ -830,34 +881,11 @@ function EfsWorkspace() {
                 }`}
               >
                 <span>{POSITION_LABELS[role]}</span>
-                <span className="ml-1.5 font-mono text-[11px] opacity-75">{freq}</span>
+                {freq && <span className="ml-1.5 font-mono text-[11px] opacity-75">{freq}</span>}
                 <span className="ml-1.5 font-mono text-[11px] tabular-nums opacity-65">({cnt})</span>
               </button>
             );
           })}
-        </div>
-
-        <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
-          <button
-            type="button"
-            onClick={() =>
-              setLocalSchemeOverride(
-                effectiveConfig.colourScheme === 'unit_deck' ? 'briefing' : 'unit_deck',
-              )
-            }
-            title={
-              effectiveConfig.colourScheme === 'briefing'
-                ? 'Active: Briefing scheme (Blue = West, Yellow = East, Red = Local)'
-                : 'Active: Unit deck scheme (Yellow = Departure, Green = Arrival, Red = Local)'
-            }
-            className="px-3 py-1.5 min-h-[36px] text-xs font-medium border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 efs-focus whitespace-nowrap"
-          >
-            Colours:{' '}
-            {effectiveConfig.colourScheme === 'unit_deck'
-              ? 'Unit deck (Dep/Arr)'
-              : 'Briefing (W=Blue · E=Yellow)'}
-          </button>
-          <span className="hidden sm:inline truncate max-w-[180px]">{userProfile.displayName}</span>
         </div>
       </div>
 

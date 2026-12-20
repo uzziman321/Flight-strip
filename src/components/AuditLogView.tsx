@@ -81,10 +81,10 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ events, config }) =>
           <option value="HANDOVER_REJECT">Handover Reject</option>
           <option value="HANDOVER_CANCEL">Handover Cancel</option>
           <option value="HANDOVER_TIMEOUT">Handover Timeout</option>
-          <option value="COORD_MSG_SENT">Doc 4444 Msg Sent</option>
-          <option value="COORD_MSG_ACP">Doc 4444 ACP</option>
-          <option value="COORD_MSG_REJ">Doc 4444 Rejected</option>
-          <option value="COORD_MSG_CNL">Doc 4444 CNL</option>
+          <option value="COORD_MSG_SENT">Coord Msg Sent</option>
+          <option value="COORD_MSG_ACP">Coord ACP</option>
+          <option value="COORD_MSG_REJ">Coord Rejected</option>
+          <option value="COORD_MSG_CNL">Coord CNL</option>
           <option value="VOICE_FALLBACK">Voice Fallback</option>
           <option value="BAY_REORDER">Bay Reorder</option>
           <option value="TURNAROUND_LINK">Turnaround Link</option>
